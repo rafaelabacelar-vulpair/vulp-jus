@@ -3,5 +3,5 @@
 // NUNCA coloque aqui a chave secret / service_role.
 window.VULP_JUS = {
   supabaseUrl: 'https://jwssraoaflkfscdcuxdq.supabase.co',
-  supabaseKey: 'COLE_AQUI_A_PUBLISHABLE_KEY',
+  supabaseKey: 'sb_publishable_GLYICEiMBczfhF4H2T6ozA_xxkaGyPL',
 };
