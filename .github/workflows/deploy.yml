@@ -17,5 +17,4 @@ jobs:
       - uses: supabase/setup-cli@v1
         with: { version: latest }
       - run: supabase link --project-ref "$PROJECT_REF"
-      - run: supabase db push
-      - run: supabase functions deploy robos --project-ref "$PROJECT_REF"
+      - run: supabase db push --remote      - run: supabase functions deploy robos --project-ref "$PROJECT_REF"
