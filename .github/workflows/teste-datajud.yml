@@ -1,0 +1,13 @@
+name: Teste DataJud
+on: workflow_dispatch
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for t in tjrj tjsp trt1; do
+            curl -sS -m 40 -o /dev/null -w "$t: HTTP %{http_code} em %{time_total}s\n" \
+              -X POST "https://api-publica.datajud.cnj.jus.br/api_publica_$t/_search" \
+              -H "Authorization: APIKey TXpyMllLSUJIOW84aDU4bldtY2M6ZnQxaTN0WkxRcENaanQzWU9aRGw2dw==" \
+              -H 'content-type: application/json' -d '{"size":1,"query":{"match_all":{}}}' || echo "$t: sem resposta"
+          done
