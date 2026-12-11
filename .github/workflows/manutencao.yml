@@ -1,0 +1,45 @@
+name: Manutenção
+# Plano gratuito do Supabase: o projeto pausa depois de uma semana sem uso e não tem backup automático.
+# Este workflow chama a função dos robôs todo dia (mantém o projeto ativo) e faz um backup semanal do banco.
+on:
+  schedule:
+    - cron: '23 11 * * *'   # todo dia, 08:23 em São Paulo
+  workflow_dispatch:
+
+jobs:
+  manter-ativo:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsS -X POST "https://${{ vars.SUPABASE_PROJECT_REF }}.supabase.co/functions/v1/robos" \
+            -H 'x-region: sa-east-1' -H "x-robo-segredo: ${{ secrets.ROBO_SEGREDO }}" \
+            -H 'content-type: application/json' -d '{"jobs":[]}'
+
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Só aos domingos
+        id: dia
+        run: echo "hoje=$(TZ=America/Sao_Paulo date +%u)" >> "$GITHUB_OUTPUT"
+      - name: Instala o cliente do Postgres 17
+        if: steps.dia.outputs.hoje == '7' || github.event_name == 'workflow_dispatch'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+      - name: Dump criptografado
+        if: steps.dia.outputs.hoje == '7' || github.event_name == 'workflow_dispatch'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" --schema=public --no-owner --format=custom -f vulp-jus.dump
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_SENHA" --symmetric --cipher-algo AES256 -o vulp-jus.dump.gpg vulp-jus.dump
+          rm vulp-jus.dump
+      - uses: actions/upload-artifact@v4
+        if: steps.dia.outputs.hoje == '7' || github.event_name == 'workflow_dispatch'
+        with:
+          name: backup-${{ github.run_id }}
+          path: vulp-jus.dump.gpg
+          retention-days: 90
