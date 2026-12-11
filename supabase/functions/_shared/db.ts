@@ -17,6 +17,12 @@ export async function parametro<T>(chave: string, padrao: T): Promise<T> {
 
 /** Registra cada execução em `execucoes` (início, fim, status, resumo) para o painel de saúde dos robôs. */
 export async function execucao<R extends Record<string, unknown>>(job: string, fn: () => Promise<R>): Promise<R> {
+  // Execução anterior que ficou "rodando" há mais de 10 minutos foi cortada pelo limite de tempo da Edge Function
+  // (no plano gratuito, poucos minutos). Ela não chega a registrar o erro sozinha: marca aqui e alerta.
+  const presas = await q<{ id: number }>(`update execucoes set status = 'erro', terminado_em = now(),
+      resumo = '{"erro":"Interrompido pelo limite de tempo da Edge Function: a execução não terminou"}'::jsonb
+    where job = $1 and status = 'rodando' and iniciado_em < now() - interval '10 minutes' returning id`, [job]);
+  for (const p of presas) await (await import('./falhas.ts')).avisarFalha(job, p.id, 'Interrompido pelo limite de tempo da Edge Function: a execução não terminou');
   const [{ id }] = await q<{ id: number }>('insert into execucoes (job) values ($1) returning id', [job]);
   try {
     const resumo = await fn();
