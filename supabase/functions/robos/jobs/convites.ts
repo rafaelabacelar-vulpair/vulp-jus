@@ -6,7 +6,7 @@ import { enviarEmail } from '../../_shared/email.ts';
 import { layout, paragrafo, destaque, esc } from '../../_shared/email-layout.ts';
 
 const PAPEL: Record<string, string> = {
-  escritorio: 'escritório parceiro', juridico: 'jurídico', diretoria: 'diretoria', financeiro: 'financeiro', leitura: 'consulta', admin: 'administração',
+  escritorio: 'escritório parceiro', juridico: 'jurídico', leitura: 'visualização', admin: 'administração',
 };
 
 export async function enviarConvites() {
