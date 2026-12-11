@@ -4,16 +4,19 @@ import { env } from '../../_shared/env.ts';
 import { createHash } from 'node:crypto';
 import { parseCnj, aliasDatajud } from '../../_shared/core/index.ts';
 import { q, execucao, log } from '../../_shared/db.ts';
-import { getJson, pausa } from '../../_shared/http.ts';
+import { getJson } from '../../_shared/http.ts';
 
 const BASE = env('DATAJUD_URL', 'https://api-publica.datajud.cnj.jus.br')!;
 const KEY = env('DATAJUD_API_KEY');
 
 interface Movimento { codigo?: number; nome?: string; dataHora?: string; complementosTabelados?: { nome?: string; descricao?: string }[] }
 
-// Lote pequeno e orçamento de tempo: a Edge Function do plano gratuito é cortada depois de poucos minutos,
-// e o DataJud às vezes demora. O robô para sozinho antes do limite e continua na próxima rodada.
-const ORCAMENTO_MS = Number(env('DATAJUD_ORCAMENTO_MS', '75000'));
+// O DataJud é lento (20 a 40 s por consulta, às vezes mais). Para caber no limite de ~150 s da Edge Function
+// do plano gratuito, as consultas vão em paralelo (5 por vez), com até 45 s cada, e o robô não começa
+// um grupo novo depois de 80 s. O que sobrar fica para a próxima rodada (a cada 30 min).
+const ORCAMENTO_MS = Number(env('DATAJUD_ORCAMENTO_MS', '80000'));
+const PARALELO = Number(env('DATAJUD_PARALELO', '5'));
+const TIMEOUT_MS = Number(env('DATAJUD_TIMEOUT_MS', '45000'));
 
 export async function atualizarDatajud(lote = Number(env('DATAJUD_LOTE', '15'))) {
   return execucao('datajud', async () => {
@@ -24,17 +27,18 @@ export async function atualizarDatajud(lote = Number(env('DATAJUD_LOTE', '15')))
     const inicio = Date.now();
     let consultados = 0, novos = 0, semEndpoint = 0, naoEncontrados = 0, falhas = 0, adiados = 0;
     let ultimoErro = '';
-    for (const p of ps) {
-      if (Date.now() - inicio > ORCAMENTO_MS) { adiados++; continue; }
+    let chaveRecusada = '';
+
+    const consultar = async (p: { id: string; numero_cnj: string }) => {
       const c = parseCnj(p.numero_cnj);
       const alias = c && aliasDatajud(c.segmento, c.tribunal);
-      if (!c || !alias) { semEndpoint++; await q('update processos set datajud_consultado_em = now() where id = $1', [p.id]); continue; }
+      if (!c || !alias) { semEndpoint++; await q('update processos set datajud_consultado_em = now() where id = $1', [p.id]); return; }
       try {
         const r = await getJson<any>(`${BASE}/api_publica_${alias}/_search`, {
           method: 'POST',
           headers: { Authorization: `APIKey ${KEY}`, 'content-type': 'application/json' },
           body: JSON.stringify({ query: { match: { numeroProcesso: c.digitos } }, size: 5 }),
-        }, 2, 20_000);
+        }, 1, TIMEOUT_MS);
         const hits = r?.hits?.hits ?? [];
         if (!hits.length) naoEncontrados++;
         const movs: Movimento[] = hits.flatMap((h: any) => h._source?.movimentos ?? []);
@@ -54,16 +58,21 @@ export async function atualizarDatajud(lote = Number(env('DATAJUD_LOTE', '15')))
         consultados++;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        // Chave recusada já na primeira consulta: para tudo e alerta (não adianta tentar os outros).
-        if (/HTTP (401|403)/.test(msg)) throw new Error(`O DataJud recusou a chave (${msg.slice(0, 120)})`);
+        if (/HTTP (401|403)/.test(msg)) { chaveRecusada = msg; return; }
         log('datajud', p.numero_cnj, msg); falhas++; ultimoErro = msg;
         // Marca como consultado mesmo com falha, para um processo problemático não travar a fila.
         await q('update processos set datajud_consultado_em = now() where id = $1', [p.id]);
       }
-      await pausa(250);
+    };
+
+    for (let i = 0; i < ps.length; i += PARALELO) {
+      if (Date.now() - inicio > ORCAMENTO_MS || chaveRecusada) { adiados += ps.length - i; break; }
+      await Promise.all(ps.slice(i, i + PARALELO).map(consultar));
     }
-    // Nenhuma consulta deu certo: o DataJud está fora ou mudou. Conta como falha para gerar o alerta.
+    // Chave recusada: para tudo e alerta.
+    if (chaveRecusada) throw new Error(`O DataJud recusou a chave (${chaveRecusada.slice(0, 120)})`);
+    // Nenhuma consulta deu certo: o DataJud está fora ou lento demais. Conta como falha para gerar o alerta.
     if (falhas && !consultados) throw new Error(`Todas as ${falhas} consultas ao DataJud falharam. Última: ${ultimoErro.slice(0, 200)}`);
-    return { lote: ps.length, consultados, andamentosNovos: novos, naoEncontrados, semEndpoint, falhas, adiados };
+    return { lote: ps.length, consultados, andamentosNovos: novos, naoEncontrados, semEndpoint, falhas, adiados, segundos: Math.round((Date.now() - inicio) / 1000) };
   });
 }
