@@ -1,0 +1,51 @@
+name: Carga inicial
+# Importa as planilhas do jurídico sem precisar de computador: as planilhas vão para o bucket privado "carga"
+# do Supabase (pelo painel, Storage > carga), e este workflow lê de lá, importa e apaga os arquivos.
+# Rode primeiro com "simulacao" marcado (não grava nada), confira o resumo e depois rode de verdade.
+on:
+  workflow_dispatch:
+    inputs:
+      simulacao:
+        description: 'Simulação (só mostra o que seria importado, não grava)'
+        type: boolean
+        default: true
+      trabalhista:
+        description: 'Escritório que recebe os processos trabalhistas (nome igual ao da planilha de escritórios)'
+        type: string
+        default: 'Bosisio, Macedo Soares & Advogados'
+
+jobs:
+  carga:
+    runs-on: ubuntu-latest
+    env:
+      URL: https://${{ vars.SUPABASE_PROJECT_REF }}.supabase.co/storage/v1/object
+      CHAVE: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Baixar as planilhas do bucket "carga"
+        run: |
+          mkdir -p /tmp/carga
+          hdr=(-H "apikey: $CHAVE")
+          [[ "$CHAVE" == eyJ* ]] && hdr+=(-H "Authorization: Bearer $CHAVE")
+          for f in processos custas escritorios; do
+            curl -sSf "${hdr[@]}" "$URL/carga/$f.xlsx" -o "/tmp/carga/$f.xlsx" \
+              || { echo "::error::Não achei $f.xlsx no bucket carga. Suba os três arquivos com estes nomes: processos.xlsx, custas.xlsx, escritorios.xlsx"; exit 1; }
+          done
+      - name: Importar
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          TRABALHISTA: ${{ inputs.trabalhista }}
+        run: |
+          npx tsx scripts/importar-planilhas.ts \
+            --processos /tmp/carga/processos.xlsx --custas /tmp/carga/custas.xlsx --escritorios /tmp/carga/escritorios.xlsx \
+            ${TRABALHISTA:+--trabalhista "$TRABALHISTA"} ${{ inputs.simulacao && '--seco' || '' }}
+      - name: Apagar as planilhas do bucket (só na carga de verdade)
+        if: ${{ !inputs.simulacao }}
+        run: |
+          hdr=(-H "apikey: $CHAVE" -H 'content-type: application/json')
+          [[ "$CHAVE" == eyJ* ]] && hdr+=(-H "Authorization: Bearer $CHAVE")
+          curl -sSf -X DELETE "${hdr[@]}" "$URL/carga" -d '{"prefixes":["processos.xlsx","custas.xlsx","escritorios.xlsx"]}'
+          rm -rf /tmp/carga
