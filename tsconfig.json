@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["supabase/functions/_shared/core", "supabase/functions/_shared/leitura", "supabase/functions/_shared/djen.ts", "supabase/functions/_shared/email-layout.ts", "test", "scripts"]
+}

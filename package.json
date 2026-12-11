@@ -1,0 +1,24 @@
+{
+  "name": "vulp-jus",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && cd supabase/functions && deno check robos/index.ts",
+    "importar": "node --env-file=.env --import tsx scripts/importar-planilhas.ts",
+    "deploy": "supabase db push && supabase functions deploy robos",
+    "templates": "node --import tsx scripts/gerar-templates-email.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "exceljs": "4.4.0",
+    "pg": "8.23.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

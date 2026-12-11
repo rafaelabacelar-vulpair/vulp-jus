@@ -1,0 +1,112 @@
+import { describe, it, expect } from 'vitest';
+import {
+  parseCnj, dvValido, extrairCnjs, siglaTribunal, aliasDatajud,
+  calcularVencimento, diasUteisAte, feriadosNacionais, domingoDePascoa, iso,
+  mesesEntre, atualizarValor, baseDoProcesso,
+  poloDoPapel, remotoPorIdade, totalizar, simularAcordo,
+} from '../supabase/functions/_shared/core/index.ts';
+
+const cal = { feriados: new Set([...feriadosNacionais(2026), ...feriadosNacionais(2027)]) };
+
+describe('número CNJ', () => {
+  it('lê e formata', () => {
+    const c = parseCnj('00113200420178190210')!;
+    expect(c.formatado).toBe('0011320-04.2017.8.19.0210');
+    expect(c.ano).toBe(2017);
+    expect(siglaTribunal(c.segmento, c.tribunal)).toBe('TJRJ');
+    expect(aliasDatajud(c.segmento, c.tribunal)).toBe('tjrj');
+    expect(siglaTribunal(5, 1)).toBe('TRT1');
+    expect(aliasDatajud(8, 26)).toBe('tjsp');
+  });
+  it('confere o dígito verificador', () => {
+    expect(dvValido('0011320-04.2017.8.19.0210')).toBe(true);
+    expect(dvValido('0011320-05.2017.8.19.0210')).toBe(false);
+  });
+  it('extrai números de uma publicação', () => {
+    expect(extrairCnjs('Processo 0101501-91.2026.5.01.0079 e 5034841-80.2026.8.24.0033.')).toEqual(['0101501-91.2026.5.01.0079', '5034841-80.2026.8.24.0033']);
+  });
+});
+
+describe('prazos', () => {
+  it('calcula a Páscoa', () => {
+    expect(iso(domingoDePascoa(2026))).toBe('2026-04-05');
+    expect(iso(domingoDePascoa(2027))).toBe('2027-03-28');
+  });
+  it('pula feriado de 08/12 e o recesso de 20/12 a 20/01', () => {
+    const r = calcularVencimento('2026-12-02', 15, 'uteis', cal);
+    expect(r.publicacao).toBe('2026-12-03');
+    expect(r.inicio).toBe('2026-12-04');
+    expect(r.vencimento).toBe('2027-01-27');
+  });
+  it('embargos de 5 dias disponibilizados numa sexta antes do recesso', () => {
+    expect(calcularVencimento('2026-12-11', 5, 'uteis', cal).vencimento).toBe('2027-01-21');
+  });
+  it('prazo comum em março', () => {
+    // disp. qui 04/03/2027 -> publ. sex 05/03; 24, 25 e 26/03 (Semana Santa) não contam
+    expect(calcularVencimento('2027-03-04', 15, 'uteis', cal).vencimento).toBe('2027-03-31');
+  });
+  it('conta dias úteis até o vencimento', () => {
+    expect(diasUteisAte('2026-12-14', '2026-12-18', cal)).toBe(4);
+    expect(diasUteisAte('2026-12-18', '2026-12-14', cal)).toBe(-4);
+  });
+});
+
+describe('valores', () => {
+  it('lista os meses cheios após a data-base', () => {
+    expect(mesesEntre('2026-04-30', '2026-08-15')).toEqual(['2026-05', '2026-06', '2026-07']);
+  });
+  it('corrige, aplica juros e multa e aponta meses sem índice', () => {
+    const serie = new Map([['2026-05', 1], ['2026-06', 2]]);
+    const m = atualizarValor({ valorBase: 1000, dataBase: '2026-04-30', indice: 'IPCA', jurosAm: 1, multaPct: 2, ate: '2026-08-10' }, { IPCA: serie });
+    expect(m.fator).toBeCloseTo(1.0302, 6);
+    expect(m.corrigido).toBe(1030.2);
+    expect(m.juros).toBe(30.91);
+    expect(m.multa).toBe(20.6);
+    expect(m.mesesSemIndice).toEqual(['2026-07']);
+  });
+  it('prefere a condenação como base', () => {
+    expect(baseDoProcesso({ valor_condenacao: 5000, data_base_condenacao: '2026-06-01', valor_causa_corrigido: 9000 }, '2026-12-11').origem).toBe('condenação');
+  });
+});
+
+describe('contingência e cessão', () => {
+  it('normaliza o papel do Astrea', () => {
+    expect(poloDoPapel('Exequente')).toBe('ativo');
+    expect(poloDoPapel('reclamada')).toBe('passivo');
+    expect(poloDoPapel('Agravante')).toBe('revisar');
+  });
+  it('aplica a regra de remoto por idade', () => {
+    expect(remotoPorIdade(2020, 2026, { anos: 5, anoLimiteEntra: false })).toBe(true);
+    expect(remotoPorIdade(2021, 2026, { anos: 5, anoLimiteEntra: false })).toBe(false);
+    expect(remotoPorIdade(2021, 2026, { anos: 5, anoLimiteEntra: true })).toBe(true);
+  });
+  it('separa crédito da Cristina mas mantém o risco com a Vulp Air', () => {
+    const t = totalizar([
+      { polo: 'ativo', titular: 'cristina', prognostico: null, valor: 100, valorCausa: 100 },
+      { polo: 'passivo', titular: 'cristina', prognostico: 'provavel', valor: 50, valorCausa: 50 },
+      { polo: 'ativo', titular: 'vulp', prognostico: null, valor: 10, valorCausa: 10 },
+    ], 10);
+    expect(t.aRecuperarCristina).toBe(100);
+    expect(t.aRecuperarVulp).toBe(10);
+    expect(t.provavel).toBe(50);
+    expect(t.riscoSucumbencia).toBeCloseTo(11);
+  });
+});
+
+describe('POL-142', () => {
+  it('à vista na faixa 2', () => {
+    const s = simularAcordo(10000, 2);
+    expect(s.descontoMaximo).toBe(60);
+    expect(s.total).toBe(4000);
+    expect(s.foraDaAlcada).toBe(false);
+  });
+  it('parcelado com juros simples de 2% a.m.', () => {
+    const s = simularAcordo(10000, 1, 10);
+    expect(s.valorComDesconto).toBe(7000);
+    expect(s.total).toBe(8400);
+    expect(s.parcela).toBe(840);
+  });
+  it('acusa desconto acima da alçada', () => {
+    expect(simularAcordo(10000, 5, 1, 85).foraDaAlcada).toBe(true);
+  });
+});

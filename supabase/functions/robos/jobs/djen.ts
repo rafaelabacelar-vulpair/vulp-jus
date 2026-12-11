@@ -1,0 +1,136 @@
+import { env } from '../../_shared/env.ts';
+// Captura de publicações no DJEN (Diário de Justiça Eletrônico Nacional).
+//
+// API pública do CNJ, sem login: GET https://comunicaapi.pje.jus.br/api/v1/comunicacao
+//   filtros: nomeParte, numeroOab + ufOab, numeroProcesso (20 dígitos), nomeAdvogado, siglaTribunal,
+//            dataDisponibilizacaoInicio / dataDisponibilizacaoFim (AAAA-MM-DD), pagina, itensPorPagina
+//   resposta: { count, items: [...] }
+// Cuidados conhecidos:
+//   - recusa IPs de fora do Brasil (por isso a função roda com x-region: sa-east-1);
+//   - itensPorPagina acima de 50 pode voltar vazio sem erro;
+//   - rajadas geram HTTP 500: ~500 ms entre chamadas e novas tentativas;
+//   - numeroOab é comparado como texto exato: tribunais gravam 123456, 123456-O, 123456-A...
+//   - não existe filtro por CNPJ: a empresa é buscada pela razão social de cada CNPJ (nomeParte),
+//     e o CNPJ só serve para conferir quando aparece no texto.
+//
+// Três buscas, que se completam:
+//   1. empresas: razão social (e variações) de cada CNPJ do grupo  -> pega processos novos em que a Vulp é parte
+//   2. oabs: advogados internos e dos escritórios parceiros       -> pega o que sai só em nome do advogado
+//   3. carteira: número de cada processo, em rodízio               -> rede de segurança para nome grafado diferente
+import { createHash } from 'node:crypto';
+import { extrairCnjs, parseCnj, siglaTribunal } from '../../_shared/core/index.ts';
+import { q, parametro, execucao, log } from '../../_shared/db.ts';
+import { getJson, pausa } from '../../_shared/http.ts';
+import { hojeSP } from '../../_shared/calendario.ts';
+import { variantesOab, nomesEmpresa, empresaDaPublicacao, type Empresa, type Oab, type Comunicacao } from '../../_shared/djen.ts';
+
+const API = env('DJEN_API_URL', 'https://comunicaapi.pje.jus.br/api/v1/comunicacao')!;
+const POR_PAGINA = 50;
+const INTERVALO_MS = 600;
+
+const dia = (d: Date) => d.toISOString().slice(0, 10);
+const so = (s: string) => String(s ?? '').replace(/\D/g, '');
+
+async function buscar(filtro: Record<string, string>, inicio: string, fim: string): Promise<Comunicacao[]> {
+  const out: Comunicacao[] = [];
+  for (let pagina = 1; pagina <= 40; pagina++) {
+    const u = new URL(API);
+    Object.entries(filtro).forEach(([k, v]) => u.searchParams.set(k, v));
+    u.searchParams.set('dataDisponibilizacaoInicio', inicio);
+    u.searchParams.set('dataDisponibilizacaoFim', fim);
+    u.searchParams.set('pagina', String(pagina));
+    u.searchParams.set('itensPorPagina', String(POR_PAGINA));
+    const r = await getJson<{ items?: Comunicacao[]; count?: number }>(u.toString());
+    const items = r.items ?? [];
+    out.push(...items);
+    await pausa(INTERVALO_MS);
+    if (items.length < POR_PAGINA || out.length >= (r.count ?? 0)) break;
+  }
+  return out;
+}
+
+function hash(c: Comunicacao) {
+  return createHash('sha256').update(String(c.id ?? c.hash ?? '') + '|' + so(String(c.numero_processo ?? c.numeroProcesso ?? '')) + '|' +
+    String(c.data_disponibilizacao ?? c.datadisponibilizacao ?? c.dataDisponibilizacao ?? '') + '|' + String(c.texto ?? '').slice(0, 2000)).digest('hex');
+}
+
+/** Grava as comunicações; cria processo novo (a revisar) quando o número não está na carteira. */
+async function gravar(lista: Comunicacao[], empresas: Empresa[], origem: string) {
+  let novas = 0, processosNovos = 0;
+  const hoje = hojeSP();
+  for (const c of lista) {
+    const texto = String(c.texto ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const numero = parseCnj(String(c.numeroprocessocommascara ?? c.numero_processo ?? c.numeroProcesso ?? ''))?.formatado ?? extrairCnjs(texto)[0] ?? null;
+    const disp = String(c.data_disponibilizacao ?? c.datadisponibilizacao ?? c.dataDisponibilizacao ?? hoje).slice(0, 10);
+    const empresa = empresaDaPublicacao(c, empresas);
+    let processoId = numero ? (await q<{ id: string }>('select id from processos where numero_cnj = $1 order by incidente limit 1', [numero]))[0]?.id ?? null : null;
+
+    if (numero && !processoId) {
+      const cnj = parseCnj(numero)!;
+      const [novo] = await q<{ id: string }>(
+        `insert into processos (numero_cnj, segmento, tribunal, tribunal_sigla, ano_distribuicao, polo, classe, vara, origem, a_revisar, empresa_cnpj, ultimo_andamento_em, ultimo_andamento)
+         values ($1,$2,$3,$4,$5,'revisar',$6,$7,'publicacao',true,$8,$9,$10)
+         on conflict (numero_cnj, incidente) do update set atualizado_em = now() returning id`,
+        [numero, cnj.segmento, cnj.tribunal, c.siglaTribunal ?? siglaTribunal(cnj.segmento, cnj.tribunal), cnj.ano,
+         c.nomeClasse ?? null, c.nomeOrgao ?? null, empresa, disp, texto.slice(0, 500)]);
+      processoId = novo.id;
+      processosNovos++;
+    }
+
+    const r = await q(
+      `insert into publicacoes (fonte, id_externo, hash, processo_id, numero_cnj, tribunal_sigla, orgao, disponibilizada_em, meio, tipo_comunicacao, destinatarios, empresa_cnpj, capturada_por, link, texto)
+       values ('djen',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict (hash) do nothing returning id`,
+      [c.id != null ? String(c.id) : null, hash(c), processoId, numero, c.siglaTribunal ?? null, c.nomeOrgao ?? null, disp,
+       c.meio ?? null, c.tipoComunicacao ?? c.tipoDocumento ?? null,
+       (c.destinatarios ?? []).map(d => d.nome).filter(Boolean).join('; '), empresa, origem,
+       typeof c.link === 'string' && /^https:\/\//.test(c.link) ? c.link : null, texto]);
+    if (r.length) novas++;
+  }
+  return { novas, processosNovos };
+}
+
+/** Busca por empresas (razão social de cada CNPJ) e por OAB, nos últimos dias. */
+export async function capturarDjen(diasAtras = Number(env('DJEN_DIAS', '3'))) {
+  return execucao('djen', async () => {
+    const fim = hojeSP();
+    const inicio = dia(new Date(Date.now() - diasAtras * 86_400_000));
+    const empresas = await parametro<Empresa[]>('monitorar_empresas', []);
+    const oabs = await parametro<Oab[]>('monitorar_oabs', []);
+
+    const filtros: Record<string, string>[] = [
+      ...empresas.flatMap(e => nomesEmpresa(e).map(n => ({ nomeParte: n }))),
+      ...oabs.flatMap(o => variantesOab(o).map(v => ({ numeroOab: v, ufOab: o.uf.toUpperCase() }))),
+    ];
+    const vistos = new Map<string, Comunicacao>();
+    let falhas = 0;
+    for (const f of filtros) {
+      try { for (const c of await buscar(f, inicio, fim)) vistos.set(hash(c), c); }
+      catch (e) { falhas++; log('djen', 'falha no filtro', f, String(e)); }
+    }
+    if (filtros.length && falhas === filtros.length) throw new Error('DJEN não respondeu a nenhum filtro (bloqueio de IP ou API fora do ar)');
+    const g = await gravar([...vistos.values()], empresas, 'nome/oab');
+    return { periodo: `${inicio} a ${fim}`, filtros: filtros.length, falhas, encontradas: vistos.size, ...g };
+  });
+}
+
+/** Rede de segurança: consulta processo a processo da carteira, em rodízio (os mais antigos primeiro). */
+export async function varrerCarteira(lote = Number(env('DJEN_CARTEIRA_LOTE', '40')), diasAtras = Number(env('DJEN_CARTEIRA_DIAS', '7'))) {
+  return execucao('djen_carteira', async () => {
+    const fim = hojeSP();
+    const inicio = dia(new Date(Date.now() - diasAtras * 86_400_000));
+    const empresas = await parametro<Empresa[]>('monitorar_empresas', []);
+    const ps = await q<{ id: string; numero_cnj: string }>(
+      `select id, numero_cnj from processos where not encerrado and segmento is not null
+       order by djen_consultado_em nulls first limit $1`, [lote]);
+    const achadas: Comunicacao[] = [];
+    let falhas = 0;
+    for (const p of ps) {
+      try { achadas.push(...await buscar({ numeroProcesso: so(p.numero_cnj) }, inicio, fim)); }
+      catch (e) { falhas++; log('djen_carteira', p.numero_cnj, String(e)); }
+      await q('update processos set djen_consultado_em = now() where id = $1', [p.id]);
+    }
+    if (ps.length && falhas === ps.length) throw new Error('DJEN não respondeu a nenhuma consulta de processo');
+    const g = await gravar(achadas, empresas, 'carteira');
+    return { periodo: `${inicio} a ${fim}`, processos: ps.length, falhas, encontradas: achadas.length, ...g };
+  });
+}

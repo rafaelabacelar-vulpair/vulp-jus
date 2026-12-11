@@ -1,0 +1,77 @@
+// Alertas por e-mail: resumo diário de prazos para o jurídico e envio das demandas aos escritórios.
+import { diasUteisAte } from '../../_shared/core/index.ts';
+import { env } from '../../_shared/env.ts';
+import { q, execucao } from '../../_shared/db.ts';
+import { calendario, hojeSP } from '../../_shared/calendario.ts';
+import { enviarEmail } from '../../_shared/email.ts';
+import { layout, tabela, paragrafo, destaque, esc, COR } from '../../_shared/email-layout.ts';
+
+const PARA = () => (env('EMAIL_JURIDICO', '') ?? '').split(',').map(s => s.trim()).filter(Boolean);
+const br = (s: string) => s.split('-').reverse().join('/');
+
+export async function enviarResumoPrazos() {
+  return execucao('alertas', async () => {
+    const para = PARA();
+    if (!para.length) return { enviado: false, motivo: 'EMAIL_JURIDICO vazio' };
+    const hoje = hojeSP();
+    const cal = await calendario();
+    const ps = await q<any>(`select z.id, z.descricao, z.vencimento::text vencimento, p.numero_cnj, p.parte_contraria, e.nome as escritorio
+      from prazos z join processos p on p.id = z.processo_id left join escritorios e on e.id = z.escritorio_id
+      where z.status = 'aberto' order by z.vencimento`);
+    const urg = ps.map(z => ({ ...z, du: diasUteisAte(hoje, z.vencimento, cal) })).filter(z => z.du <= 5);
+    const [{ n: revisar }] = await q<{ n: number }>("select count(*)::int n from publicacoes where status = 'revisar'");
+    if (!urg.length && !revisar) return { enviado: false, motivo: 'nada a alertar' };
+    const quando = (du: number) => du < 0 ? `<b style="color:${COR.perigo}">vencido</b>` : du === 0 ? '<b>hoje</b>' : du === 1 ? 'amanhã' : `${du} dias úteis`;
+    const linhas = urg.map(z => [
+      `<b>${br(z.vencimento)}</b><br><span style="font-size:12px;color:${COR.suave}">${quando(z.du)}</span>`,
+      `<span style="white-space:nowrap">${esc(z.numero_cnj)}</span><br><span style="font-size:12px;color:${COR.suave}">${esc(z.parte_contraria)}</span>`,
+      esc(z.descricao), esc(z.escritorio ?? 'Interno')]);
+    const vencidos = urg.filter(z => z.du < 0).length, hojeN = urg.filter(z => z.du === 0).length;
+    const link = env('APP_URL');
+    await enviarEmail({
+      para,
+      assunto: `Vulp Jus: ${urg.length} prazo(s) nos próximos 5 dias úteis${revisar ? `, ${revisar} publicação(ões) a revisar` : ''}`,
+      html: layout({
+        etiqueta: 'Prazos', tom: vencidos ? 'alerta' : 'normal',
+        titulo: urg.length ? `${urg.length} prazo${urg.length > 1 ? 's' : ''} nos próximos 5 dias úteis` : 'Publicações a revisar',
+        previa: [vencidos && `${vencidos} vencido(s)`, hojeN && `${hojeN} para hoje`, revisar && `${revisar} publicação(ões) a revisar`].filter(Boolean).join(' · '),
+        corpo: (vencidos ? destaque(`<b>${vencidos} prazo${vencidos > 1 ? 's' : ''} vencido${vencidos > 1 ? 's' : ''}.</b> Confira se já foi cumprido e marque no sistema.`, 'alerta') : '')
+          + (urg.length ? tabela(['Vencimento', 'Processo', 'Providência', 'Responsável'], linhas) : '')
+          + (revisar ? destaque(`<b>${revisar}</b> publicação(ões) aguardando revisão na caixa de publicações.`) : '')
+          + paragrafo(`<span style="font-size:13px;color:${COR.suave}">Enquanto validamos a captura, confira os prazos também no Astrea e no DJEN.</span>`),
+        botao: link ? { texto: 'Abrir o Vulp Jus', url: link } : undefined,
+      }),
+    });
+    if (urg.length) await q('update prazos set alertado_em = now() where id = any($1::uuid[])', [urg.map(z => z.id)]);
+    return { enviado: true, prazos: urg.length, revisar };
+  });
+}
+
+export async function enviarDemandas() {
+  return execucao('demandas', async () => {
+    const ds = await q<any>(`select d.id, d.assunto, d.mensagem, d.responder_ate::text responder_ate, e.emails, e.contato, p.numero_cnj, p.parte_contraria
+      from demandas d join escritorios e on e.id = d.escritorio_id join processos p on p.id = d.processo_id
+      where d.enviada_em is null and d.status = 'aberta'`);
+    let enviadas = 0, semEmail = 0;
+    for (const d of ds) {
+      if (!d.emails?.length) { semEmail++; continue; }
+      await enviarEmail({
+        para: d.emails, cc: PARA(), assunto: d.assunto,
+        html: layout({
+          etiqueta: 'Demanda do jurídico', titulo: d.assunto,
+          corpo: paragrafo(`Olá${d.contato ? ', ' + esc(String(d.contato).split(/[\n-]/)[0].trim()) : ''}.`)
+            + paragrafo(esc(d.mensagem).replace(/\n/g, '<br>'))
+            + tabela([], [[`<span style="color:${COR.suave}">Processo</span>`, `<b>${esc(d.numero_cnj)}</b>`],
+                          [`<span style="color:${COR.suave}">Parte contrária</span>`, esc(d.parte_contraria ?? '')],
+                          ...(d.responder_ate ? [[`<span style="color:${COR.suave}">Retorno até</span>`, `<b>${br(d.responder_ate)}</b>`]] : [])])
+            + paragrafo('Obrigado,<br>Jurídico Vulp Air'),
+          rodape: 'Para responder, basta responder este e-mail. O jurídico da Vulp Air está em cópia.',
+        }),
+        texto: `Olá${d.contato ? ', ' + String(d.contato).split(/[\n-]/)[0].trim() : ''}.\n\n${d.mensagem}\n\nProcesso: ${d.numero_cnj}\nParte contrária: ${d.parte_contraria ?? ''}\n${d.responder_ate ? 'Pedimos retorno até ' + br(d.responder_ate) + '.\n' : ''}\nObrigado,\nJurídico Vulp Air`,
+      });
+      await q('update demandas set enviada_em = now() where id = $1', [d.id]);
+      enviadas++;
+    }
+    return { pendentes: ds.length, enviadas, semEmail };
+  });
+}
