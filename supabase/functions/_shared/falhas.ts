@@ -8,7 +8,7 @@ import { q, log } from './db.ts';
 import { enviarEmail } from './email.ts';
 import { layout, paragrafo, destaque, esc } from './email-layout.ts';
 
-const NOMES: Record<string, string> = {
+export const NOMES: Record<string, string> = {
   djen: 'Captura de publicações (DJEN)', djen_carteira: 'Varredura da carteira no DJEN', ler: 'Leitura das publicações',
   datajud: 'Andamentos (DataJud)', indices: 'Índices de correção (Banco Central)', valores: 'Recálculo dos valores',
   alertas: 'Resumo diário de prazos', demandas: 'Envio de demandas aos escritórios', convites: 'Envio de convites de acesso',
@@ -40,15 +40,15 @@ const destinatarios = () =>
   (env('EMAIL_ADMIN') || env('EMAIL_JURIDICO') || '').split(',').map(s => s.trim()).filter(Boolean);
 
 /** Chamado por `execucao()` quando um robô termina com erro. Nunca lança. */
-export async function avisarFalha(job: string, execId: number, erro: string) {
+export async function avisarFalha(job: string, execId: number, erro: string): Promise<boolean> {
   try {
     const para = destinatarios();
-    if (!para.length) return;
+    if (!para.length) return false;
     // Já avisamos desta mesma sequência de falhas nas últimas 24 horas?
     const ja = await q(`select 1 from execucoes e where e.job = $1 and e.id <> $2 and e.status = 'erro'
         and (e.resumo->>'alertado')::boolean and e.iniciado_em > now() - interval '24 hours'
         and e.id > coalesce((select max(id) from execucoes where job = $1 and status = 'ok'), 0) limit 1`, [job, execId]);
-    if (ja.length) return;
+    if (ja.length) return false;
     const nome = NOMES[job] ?? job;
     const app = env('APP_URL');
     await enviarEmail({
@@ -65,7 +65,8 @@ export async function avisarFalha(job: string, execId: number, erro: string) {
       }),
     });
     await q(`update execucoes set resumo = coalesce(resumo, '{}'::jsonb) || '{"alertado":true}'::jsonb where id = $1`, [execId]);
-  } catch (e) { log('alerta-falha', job, String(e)); }
+    return true;
+  } catch (e) { log('alerta-falha', job, String(e)); return false; }
 }
 
 /** Chamado por `execucao()` quando um robô termina bem: avisa se ele estava em falha alertada. Nunca lança. */

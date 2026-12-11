@@ -23,18 +23,21 @@ export async function execucao<R extends Record<string, unknown>>(job: string, f
       resumo = '{"erro":"Interrompido pelo limite de tempo da Edge Function: a execução não terminou"}'::jsonb
     where job = $1 and status = 'rodando' and iniciado_em < now() - interval '10 minutes' returning id`, [job]);
   for (const p of presas) await (await import('./falhas.ts')).avisarFalha(job, p.id, 'Interrompido pelo limite de tempo da Edge Function: a execução não terminou');
+  const inicio = Date.now();
   const [{ id }] = await q<{ id: number }>('insert into execucoes (job) values ($1) returning id', [job]);
   try {
     const resumo = await fn();
     await q("update execucoes set status = 'ok', terminado_em = now(), resumo = $2::text::jsonb where id = $1", [id, JSON.stringify(resumo)]);
     log(job, 'ok', resumo);
     await (await import('./falhas.ts')).avisarRecuperacao(job, id);
+    await (await import('./relatorio.ts')).relatorio(job, 'ok', resumo, inicio);
     return resumo;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await q("update execucoes set status = 'erro', terminado_em = now(), resumo = $2::text::jsonb where id = $1", [id, JSON.stringify({ erro: msg })]);
     log(job, 'erro', msg);
-    await (await import('./falhas.ts')).avisarFalha(job, id, msg);
+    const alertou = await (await import('./falhas.ts')).avisarFalha(job, id, msg);
+    if (!alertou) await (await import('./relatorio.ts')).relatorio(job, 'erro', { erro: msg }, inicio);
     throw e;
   }
 }
