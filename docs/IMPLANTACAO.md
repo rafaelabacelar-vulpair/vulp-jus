@@ -283,3 +283,21 @@ As comunicações novas entram na caixa de Publicações (fonte Domicílio, cita
 Horários: dias úteis de hora em hora, 07h23 a 19h23; sábado e domingo às 09h23.
 Teste seguro (não grava nada): `select chamar_robos(array['domicilio_teste']);`
 Endereços (se o CNJ mudar): segredos opcionais `DOMICILIO_API_URL` e `DOMICILIO_TOKEN_URL`.
+
+## Histórico de acordos (recuperação de crédito)
+
+A planilha "Recuperação de crédito judicial" do jurídico (Google Sheets, uma aba por ano) entra pela tela **Dívidas e acordos > Importar planilha de acordos**.
+
+1. No Google Sheets: **Arquivo > Fazer download > Microsoft Excel (.xlsx)**.
+2. No Vulp Jus: **Dívidas e acordos > Importar planilha de acordos** e escolha o arquivo.
+3. A prévia lista cada acordo com forma, parcelas pagas, total recebido e situação. A planilha não tem número de processo: confira o processo sugerido (pelo CNPJ/CPF ou pelo nome da parte contrária) ou escolha **Informar o número…**. Acordo sem processo fica de fora.
+4. Clique em **Importar**.
+
+O que o sistema faz:
+
+- Cada mês com valor vira uma parcela paga, no dia de vencimento do acordo (dia 1 quando a planilha não traz o dia).
+- Nos parcelados que ainda não acabaram, as parcelas até o "Venc. Ultima parcela" entram a vencer, com o valor da última paga.
+- Toda parcela paga (da planilha ou marcada na tela) vira um recebimento e entra no indicador de valor recuperado.
+- Acordo cumprido encerra o processo. Ele continua no sistema, com o histórico, mas sai da provisão e das consultas por número.
+- Reimportar a planilha atualiza os mesmos acordos e mantém o processo escolhido antes. Parcela marcada como paga na tela continua paga.
+

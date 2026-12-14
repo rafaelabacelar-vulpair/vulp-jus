@@ -11,6 +11,9 @@
 | 11/12/2026 | A IA só sugere prazos; confirmação humana obrigatória | Erro de prazo tem custo alto; a captura ainda não foi validada contra o Astrea |
 | 11/12/2026 | Cessão separa titular do crédito e risco | O crédito vai para a Cristina, mas sucumbência e condenações atingem a Vulp Air (Micaelly) |
 | 11/12/2026 | Classificação do Astrea nas cobranças = chance de recuperação | No Astrea, "Remota" numa cobrança indica recuperação improvável, não perda |
+| 14/12/2026 | Histórico de acordos vem da planilha "Recuperação de crédito judicial" do jurídico (abas 2024, 2025, 2026) | É o controle que já existe; reimportar atualiza os mesmos acordos pelo nome do devedor |
+| 14/12/2026 | Acordo cumprido encerra o processo, que continua no sistema | Pedido da Fernanda: manter o histórico e o controle mesmo depois de quitado |
+| 14/12/2026 | Toda parcela de acordo paga entra no valor recuperado | Uma fonte só para o indicador, venha a parcela da planilha ou do botão "Marcar paga" |
 
 ## Em aberto (jurídico + financeiro)
 
@@ -24,6 +27,9 @@
 - [ ] **Certificado digital da Colortel:** é A3 (token físico)? Para consulta autenticada automática seria preciso um A1.
 - [x] **E-mail de envio:** Brevo (plano gratuito, remetente confirmado por link, sem DNS).
 - [x] **Quem entra:** só por convite, inclusive e-mails @vulpair.com.br. Externos com qualquer e-mail.
+
+- [ ] **Acordos sem processo:** a planilha de acordos não tem o número do processo. Na primeira importação o jurídico confere o processo de cada um; os que não estão no sistema precisam ser cadastrados antes (Processos > Novo processo).
+- [ ] **Parcelas a vencer dos acordos:** são estimadas pelo valor da última parcela paga até o "Venc. Ultima parcela". Conferir os longos (Hospital Infantil 21 de Julho até 2031, Roberto Piagentini até 2029, Luiz Alberto Beig Imperador até 2030).
 
 ## Pendências técnicas
 

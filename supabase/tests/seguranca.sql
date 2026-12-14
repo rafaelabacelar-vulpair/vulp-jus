@@ -97,5 +97,38 @@ exception when others then
   if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: sempre sobra um admin';
 end $$;
 
+-- ---------- acordos da planilha de recuperação de crédito ----------
+select pg_temp.como('a0000000-0000-0000-0000-000000000001', 'aal2');
+select importar_acordos('[
+  {"chave":"CLIENTE QUITADO","processo_id":"b0000000-0000-0000-0000-000000000002","devedor":"Cliente Quitado","forma":"parcelado","dia_vencimento":"10","ultimo_vencimento":"2026-03-10","status":"cumprida",
+   "parcelas":[{"numero":1,"vencimento":"2026-02-10","valor":100,"pago_em":"2026-02-10"},{"numero":2,"vencimento":"2026-03-10","valor":100,"pago_em":"2026-03-10"}]}]');
+select pg_temp.checar((select count(*) from recebimentos where processo_id = 'b0000000-0000-0000-0000-000000000002' and origem = 'acordo') = 2, 'parcela paga vira recebimento');
+select pg_temp.checar((select encerrado from processos where id = 'b0000000-0000-0000-0000-000000000002'), 'acordo cumprido encerra o processo');
+select pg_temp.checar((select resultado from processos where id = 'b0000000-0000-0000-0000-000000000002') = 'Acordo cumprido', 'processo encerrado fica com o resultado do acordo');
+select importar_acordos('[
+  {"chave":"CLIENTE QUITADO","processo_id":"b0000000-0000-0000-0000-000000000002","devedor":"Cliente Quitado","forma":"parcelado","status":"cumprida",
+   "parcelas":[{"numero":1,"vencimento":"2026-02-10","valor":100,"pago_em":"2026-02-10"},{"numero":2,"vencimento":"2026-03-10","valor":100,"pago_em":"2026-03-10"}]}]');
+select pg_temp.checar((select count(*) from acordos where chave = 'CLIENTE QUITADO') = 1 and (select count(*) from recebimentos where origem = 'acordo') = 2, 'reimportar a planilha não duplica acordo nem recebimento');
+
+update processos set encerrado = false, resultado = null where id = 'b0000000-0000-0000-0000-000000000002';
+select importar_acordos('[
+  {"chave":"CLIENTE EM DIA","processo_id":"b0000000-0000-0000-0000-000000000002","devedor":"Cliente em Dia","forma":"parcelado","status":"aceita",
+   "parcelas":[{"numero":1,"vencimento":"2026-11-05","valor":50,"pago_em":"2026-11-05"},{"numero":2,"vencimento":"2027-01-05","valor":50}]}]');
+select pg_temp.checar(not (select encerrado from processos where id = 'b0000000-0000-0000-0000-000000000002'), 'acordo em andamento não encerra o processo');
+update acordo_parcelas set pago_em = '2027-01-06' where numero = 2 and acordo_id = (select id from acordos where chave = 'CLIENTE EM DIA');
+select pg_temp.checar((select status from acordos where chave = 'CLIENTE EM DIA') = 'cumprida', 'última parcela paga na tela cumpre o acordo');
+select pg_temp.checar((select encerrado from processos where id = 'b0000000-0000-0000-0000-000000000002'), 'e o processo é encerrado');
+select pg_temp.checar((select count(*) from recebimentos where origem = 'acordo') = 4, 'parcela marcada como paga entra no valor recuperado');
+update acordo_parcelas set pago_em = null where numero = 2 and acordo_id = (select id from acordos where chave = 'CLIENTE EM DIA');
+select pg_temp.checar((select count(*) from recebimentos where origem = 'acordo') = 3, 'desmarcar a parcela tira o recebimento');
+
+select pg_temp.como('a0000000-0000-0000-0000-000000000003', 'aal2');
+do $$ begin
+  perform importar_acordos('[{"chave":"X","processo_id":"b0000000-0000-0000-0000-000000000002","devedor":"X","forma":"a_vista","status":"aceita","parcelas":[{"numero":1,"vencimento":"2026-01-01","valor":1}]}]');
+  raise exception 'FALHOU: visualizador importou acordo';
+exception when others then
+  if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: visualizador não importa acordos';
+end $$;
+
 reset role;
 rollback;
