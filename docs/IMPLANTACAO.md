@@ -29,15 +29,14 @@ O CNPJ é usado para conferir qual empresa do grupo é a parte, quando aparece n
 
 **Fica fora do DJEN:** citações e intimações **pessoais** da empresa chegam no **Domicílio Judicial Eletrônico** (pelo CNPJ), não no DJEN. Alguém com acesso ao Domicílio de cada CNPJ (preposto, via gov.br) precisa conferir lá todo dia. A integração automática com o Domicílio exige o certificado digital da empresa e fica para uma etapa futura.
 
+> **Tudo pelo navegador.** Nenhum passo deste guia precisa de terminal, Node ou programa instalado: só o site do GitHub, o painel do Supabase e o do Brevo.
+
 ## 1. Repositório no GitHub
 
-1. Crie o repositório **privado** `vulp-jus`.
-2. Descompacte o `vulp-jus.zip` (já tem o histórico) e suba:
-   ```bash
-   cd vulp-jus
-   git remote add origin https://github.com/<sua-conta>/vulp-jus.git
-   git push -u origin main
-   ```
+1. No GitHub, crie o repositório **privado** `vulp-jus`, vazio (sem README).
+2. Para subir o código, há dois caminhos:
+   - **Recomendado:** conecte o GitHub ao Claude (em claude.ai, Configurações > Conectores > GitHub) e peça para o Claude subir o código. Ele envia tudo com o histórico.
+   - **Pelo site:** descompacte o `vulp-jus.zip`, abra o repositório e use **Add file > Upload files**, arrastando o *conteúdo* da pasta `vulp-jus`. Atenção: o Windows e o Mac escondem pastas que começam com ponto, e a `.github` (onde ficam os workflows) é uma delas. Confira se ela subiu. Se não subiu, crie cada arquivo em **Add file > Create new file**, digitando o caminho (ex.: `.github/workflows/deploy.yml`) e colando o conteúdo. O mesmo vale para `.gitignore` e `.env.example`.
 
 ## 2. Projeto no Supabase
 
@@ -48,9 +47,14 @@ O CNPJ é usado para conferir qual empresa do grupo é a parte, quando aparece n
 
 ## 3. Segredos no GitHub e deploy
 
-1. Gere dois valores aleatórios (em qualquer terminal: `openssl rand -hex 32`): um para `ROBO_SEGREDO` e outro para `BACKUP_SENHA`.
+1. Gere dois valores aleatórios, um para `ROBO_SEGREDO` e outro para `BACKUP_SENHA`. No Supabase, abra o **SQL Editor** e rode duas vezes:
+   ```sql
+   select encode(extensions.gen_random_bytes(32), 'hex');
+   ```
+   Guarde os dois no cofre de senhas. A `BACKUP_SENHA` é a única forma de abrir os backups.
+   Copie também, em **Project Settings > API Keys**, a chave **secret** (ou `service_role`): ela vai no segredo `SUPABASE_SERVICE_ROLE_KEY`, usado só pela carga inicial.
 2. No GitHub, em **Settings > Secrets and variables > Actions**:
-   - **Secrets:** `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_DB_URL`, `ROBO_SEGREDO`, `BACKUP_SENHA`
+   - **Secrets:** `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_DB_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ROBO_SEGREDO`, `BACKUP_SENHA`
    - **Variables:** `SUPABASE_PROJECT_REF`
 3. Em **Actions**, rode **Deploy**. Ele cria as tabelas, as permissões e os agendamentos, e publica os robôs. Confira se ficou verde.
 
@@ -71,7 +75,7 @@ O workflow **Manutenção** passa a rodar sozinho todo dia. Ele resolve duas lim
 2. **Authentication > Providers > Email**: deixe ativo, com o login por código (OTP).
 3. **Authentication > Multi-Factor**: ative o **TOTP** (aplicativo autenticador).
 4. **Authentication > Hooks > Before User Created**: escolha Postgres e a função `public.hook_antes_criar_usuario`. É ela que barra quem não tem convite.
-5. **Authentication > Emails > Templates**: troque os modelos pelos do design da Vulp Air. Abra cada arquivo da pasta `supabase/templates/`, copie todo o conteúdo e cole no campo do modelo:
+5. **Authentication > Emails > Templates**: troque os modelos pelos do design da Vulp Air. No GitHub, abra cada arquivo da pasta `supabase/templates/`, clique no botão de copiar (o ícone de duas folhas no canto do arquivo) e cole no campo do modelo:
    - **Magic Link**: arquivo `codigo-login.html`, assunto `Seu código de acesso ao Vulp Jus`;
    - **Confirm signup**: arquivo `codigo-primeiro-acesso.html`, assunto `Bem-vindo ao Vulp Jus: seu código de primeiro acesso`.
    Depois de salvar, peça um código para você mesma e confira se chegou com o visual certo.
@@ -107,11 +111,14 @@ Se o Google bloquear a criação do projeto, fique com o login por código, que 
 
 ## 7. Teste decisivo: o DJEN aceita o Supabase?
 
-```bash
-curl -X POST https://<ref>.supabase.co/functions/v1/robos \
-  -H 'x-region: sa-east-1' -H 'x-robo-segredo: <ROBO_SEGREDO>' \
-  -d '{"jobs":["diagnostico"]}'
+**Como rodar um robô na mão (vale para o guia todo):** no SQL Editor, chame o robô e, uns 30 segundos depois, leia a resposta.
+```sql
+select chamar_robos(array['diagnostico']);
 ```
+```sql
+select status_code, content from net._http_response order by id desc limit 1;
+```
+Se a resposta vier vazia, espere mais um pouco e rode a segunda linha de novo.
 
 Esperado: `"regiao": "sa-east-1"` e `200` para djen, datajud e bcb.
 
@@ -139,23 +146,21 @@ Como ninguém entra sem convite, nem você, o primeiro convite é feito direto n
 
 ## 9. Carga inicial
 
-Na sua máquina, com Node 22:
+Tudo pelo navegador. As planilhas não vão para o GitHub: ficam no Supabase só até a importação, e depois são apagadas.
 
-```bash
-npm install
-cp .env.example .env   # cole a SUPABASE_DB_URL
-npm run importar -- --processos Processo_2.xlsx --custas Controle_de_Custas.xlsx --escritorios Escritorios_Parceiros.xlsx \
-  --trabalhista "Bosisio, Macedo Soares & Advogados"
-```
+1. Renomeie as três planilhas exatamente assim: `processos.xlsx` (a exportação do Astrea), `custas.xlsx` (o controle de custas) e `escritorios.xlsx` (os escritórios parceiros).
+2. No Supabase, em **Storage**, abra o bucket **carga** (o Deploy já criou) e suba os três arquivos.
+3. No GitHub, em **Actions > Carga inicial > Run workflow**, rode com **Simulação** marcada. No resultado, confira a contagem.
+4. Rode de novo com a **Simulação desmarcada**. Ele importa e apaga as planilhas do bucket.
 
 Esperado: 391 processos, 98 custas e 10 escritórios (os 9 da planilha mais o "Jurídico interno Vulp Air").
-- Os trabalhistas (41) vão para o escritório do Dr. José. Confirme antes se é o Bosisio; se não for, troque o nome no comando.
+- Os trabalhistas (41) vão para o escritório do Dr. José. Confirme antes se é o Bosisio; se não for, troque o nome no campo do workflow.
 - Os demais (350) ficam com o jurídico interno: o cível é da Stéfani.
-- Os cerca de 5 processos do Fernando Lucena se ajustam depois, pela seleção em lote na tela de processos. Depois, rode os índices e o recálculo dos valores:
+- Os cerca de 5 processos do Fernando Lucena se ajustam depois, pela seleção em lote na tela de processos.
 
-```bash
-curl -X POST https://<ref>.supabase.co/functions/v1/robos -H 'x-region: sa-east-1' \
-  -H 'x-robo-segredo: <ROBO_SEGREDO>' -d '{"jobs":["indices","valores"]}'
+Depois, no SQL Editor, rode os índices e o recálculo dos valores:
+```sql
+select chamar_robos(array['indices','valores']);
 ```
 
 ## 10. Cadastrar CNPJs e OABs e ligar a captura
@@ -176,9 +181,9 @@ curl -X POST https://<ref>.supabase.co/functions/v1/robos -H 'x-region: sa-east-
    ]' where chave = 'monitorar_oabs';
    ```
 3. Rode a primeira captura dos últimos 30 dias e compare com o que o protótipo do Rafael achou:
-   ```bash
-   curl … -d '{"jobs":["djen"]}'      # por nome e OAB
-   curl … -d '{"jobs":["djen_carteira","ler"]}'
+   ```sql
+   select chamar_robos(array['djen']);                 -- por nome e OAB
+   select chamar_robos(array['djen_carteira','ler']);  -- carteira e leitura
    ```
    ```sql
    select * from v_robos;
@@ -196,6 +201,18 @@ curl -X POST https://<ref>.supabase.co/functions/v1/robos -H 'x-region: sa-east-
    | Índices | 05:41 |
    | Alertas | 07:37 |
    | Convites | a cada 10 min, só quando há convite pendente |
+
+## 10b. App web (a tela do sistema)
+
+O app fica na pasta `app/` (três arquivos, sem build) e é publicado de graça no **Cloudflare Pages**, ligado ao GitHub: cada commit atualiza o site sozinho.
+
+1. Em `app/config.js`, troque `COLE_AQUI_A_PUBLISHABLE_KEY` pela chave **publishable** do Supabase (Project Settings > API Keys). Essa chave é pública por natureza; a proteção é o login e as regras do banco. Nunca use a secret aqui.
+2. Crie uma conta grátis em **dash.cloudflare.com** e vá em **Workers & Pages > Create > Pages > Connect to Git**. Autorize o GitHub só para o repositório `vulp-jus`.
+3. Configure: nome `vulp-jus`, branch `main`, **Framework preset: None**, **Build command: vazio**, **Build output directory: `app`**. Clique em **Save and Deploy**.
+4. O endereço fica `https://vulp-jus.pages.dev` (ou parecido). Com ele:
+   - Supabase > **Authentication > URL Configuration**: Site URL = o endereço; em Redirect URLs, adicione o mesmo endereço.
+   - Supabase > **Edge Functions > Secrets**: `APP_URL` = o endereço (é o link que vai nos convites).
+5. Abra o endereço, entre com o seu e-mail, o código e cadastre o autenticador.
 
 ## 11. Advogados e escritórios externos
 
@@ -240,3 +257,17 @@ Quando o sistema virar o oficial, vale pedir o plano Pro (US$ 25/mês) pelos bac
 - **Saúde dos robôs:** `select * from v_robos;`
 - **Chave do DataJud:** o CNJ troca de tempos em tempos. Atualize `DATAJUD_API_KEY` quando o robô `datajud` começar a falhar.
 - **Restaurar um backup:** baixe o artefato no GitHub e rode `gpg -d vulp-jus.dump.gpg > vulp-jus.dump` e `pg_restore -d "$SUPABASE_DB_URL" --clean vulp-jus.dump`.
+
+## Google Chat (notificações de prazos no espaço do jurídico)
+
+1. No Google Chat pelo navegador, abra o espaço > menu ao lado do nome > Apps e integrações > Adicionar webhooks. Nome: Vulp Jus. Salvar.
+2. No webhook criado, Mais > Copiar link. Não envie esse link por chat ou e-mail: quem tem o link posta no espaço.
+3. Supabase > Edge Functions > Secrets > Add new secret: nome `GCHAT_WEBHOOK_URL`, valor = o link copiado.
+
+O que vai para o espaço:
+- 07h37, dias úteis: resumo dos prazos dos próximos 5 dias úteis e publicações a revisar (mesmo conteúdo do e-mail).
+- Na leitura das publicações (a cada 20 min): publicações marcadas como urgentes (citação, liminar, penhora, audiência).
+- 14h37, dias úteis: lembrete dos prazos que vencem hoje ou já venceram e seguem abertos (robô `chat_prazos`), no mesmo fio do resumo do dia.
+
+Sem o segredo, nada é enviado ao Chat. Se a opção "Adicionar webhooks" não aparecer, o administrador do Google Workspace precisa liberar webhooks de entrada.
+Teste manual: `select chamar_robos(array['chat_prazos']);`

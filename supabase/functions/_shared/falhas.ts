@@ -12,6 +12,7 @@ export const NOMES: Record<string, string> = {
   djen: 'Captura de publicações (DJEN)', djen_carteira: 'Varredura da carteira no DJEN', ler: 'Leitura das publicações',
   datajud: 'Andamentos (DataJud)', indices: 'Índices de correção (Banco Central)', valores: 'Recálculo dos valores',
   alertas: 'Resumo diário de prazos', demandas: 'Envio de demandas aos escritórios', convites: 'Envio de convites de acesso',
+  chat_prazos: 'Lembrete de prazos no Google Chat',
 };
 
 function oQueFazer(job: string, erro: string): string {

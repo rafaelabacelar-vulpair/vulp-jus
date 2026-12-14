@@ -8,7 +8,7 @@ import { lerPublicacoes } from './jobs/ler.ts';
 import { atualizarDatajud } from './jobs/datajud.ts';
 import { atualizarIndices } from './jobs/indices.ts';
 import { recalcularValores } from './jobs/valores.ts';
-import { enviarResumoPrazos, enviarDemandas } from './jobs/alertas.ts';
+import { enviarResumoPrazos, enviarDemandas, lembretePrazosChat } from './jobs/alertas.ts';
 import { enviarConvites } from './jobs/convites.ts';
 
 // Primeiro teste depois do deploy: confirma a região e se cada fonte aceita o acesso.
@@ -39,6 +39,7 @@ const JOBS: Record<string, () => Promise<unknown>> = {
   valores: () => recalcularValores(),
   alertas: () => enviarResumoPrazos(),
   demandas: () => enviarDemandas(),
+  chat_prazos: () => lembretePrazosChat(),
   convites: () => enviarConvites(),
 };
 

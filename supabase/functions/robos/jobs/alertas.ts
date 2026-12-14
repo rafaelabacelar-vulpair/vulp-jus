@@ -5,6 +5,7 @@ import { q, execucao } from '../../_shared/db.ts';
 import { calendario, hojeSP } from '../../_shared/calendario.ts';
 import { enviarEmail } from '../../_shared/email.ts';
 import { layout, tabela, paragrafo, destaque, esc, COR } from '../../_shared/email-layout.ts';
+import { enviarChat, chatAtivo, linkApp } from '../../_shared/chat.ts';
 
 const PARA = () => (env('EMAIL_JURIDICO', '') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 const br = (s: string) => s.split('-').reverse().join('/');
@@ -12,7 +13,7 @@ const br = (s: string) => s.split('-').reverse().join('/');
 export async function enviarResumoPrazos() {
   return execucao('alertas', async () => {
     const para = PARA();
-    if (!para.length) return { enviado: false, motivo: 'EMAIL_JURIDICO vazio' };
+    if (!para.length && !chatAtivo()) return { enviado: false, motivo: 'EMAIL_JURIDICO vazio' };
     const hoje = hojeSP();
     const cal = await calendario();
     const ps = await q<any>(`select z.id, z.descricao, z.vencimento::text vencimento, p.numero_cnj, p.parte_contraria, e.nome as escritorio
@@ -28,6 +29,8 @@ export async function enviarResumoPrazos() {
       esc(z.descricao), esc(z.escritorio ?? 'Interno')]);
     const vencidos = urg.filter(z => z.du < 0).length, hojeN = urg.filter(z => z.du === 0).length;
     const link = env('APP_URL');
+    const chat = chatAtivo() ? await enviarChat(textoChatResumo(urg, revisar, hoje), `resumo-${hoje}`) : null;
+    if (!para.length) return { enviado: false, motivo: 'EMAIL_JURIDICO vazio', chat: chat?.ok ?? null, erroChat: chat?.erro };
     await enviarEmail({
       para,
       assunto: `Vulp Jus: ${urg.length} prazo(s) nos próximos 5 dias úteis${revisar ? `, ${revisar} publicação(ões) a revisar` : ''}`,
@@ -43,7 +46,47 @@ export async function enviarResumoPrazos() {
       }),
     });
     if (urg.length) await q('update prazos set alertado_em = now() where id = any($1::uuid[])', [urg.map(z => z.id)]);
-    return { enviado: true, prazos: urg.length, revisar };
+    return { enviado: true, prazos: urg.length, revisar, chat: chat?.ok ?? null, ...(chat?.erro ? { erroChat: chat.erro } : {}) };
+  });
+}
+
+const quandoTxt = (du: number) => du < 0 ? 'vencido' : du === 0 ? 'hoje' : du === 1 ? 'amanhã' : `${du} dias úteis`;
+const linhaChat = (z: any) => `• ${br(z.vencimento)} (${quandoTxt(z.du)}) · ${z.numero_cnj} · ${z.descricao ?? ''} · ${z.escritorio ?? 'Interno'}`;
+
+function textoChatResumo(urg: any[], revisar: number, hoje: string): string {
+  const vencidos = urg.filter(z => z.du < 0).length, hojeN = urg.filter(z => z.du === 0).length;
+  const linhas = urg.slice(0, 25).map(linhaChat);
+  return [
+    `*Vulp Jus · prazos em ${br(hoje)}*`,
+    urg.length ? `${urg.length} prazo(s) nos próximos 5 dias úteis${vencidos ? `, ${vencidos} vencido(s)` : ''}${hojeN ? `, ${hojeN} para hoje` : ''}.` : 'Nenhum prazo nos próximos 5 dias úteis.',
+    ...linhas,
+    urg.length > 25 ? `… e mais ${urg.length - 25} no sistema.` : '',
+    revisar ? `${revisar} publicação(ões) aguardando revisão.` : '',
+    linkApp(),
+  ].filter(Boolean).join('\n');
+}
+
+/** Lembrete da tarde (14h37): prazos que vencem hoje ou já venceram e continuam abertos. Só no Google Chat. */
+export async function lembretePrazosChat() {
+  return execucao('chat_prazos', async () => {
+    if (!chatAtivo()) return { enviado: false, motivo: 'GCHAT_WEBHOOK_URL não definido' };
+    const hoje = hojeSP();
+    const cal = await calendario();
+    const ps = await q<any>(`select z.id, z.descricao, z.vencimento::text vencimento, p.numero_cnj, e.nome as escritorio
+      from prazos z join processos p on p.id = z.processo_id left join escritorios e on e.id = z.escritorio_id
+      where z.status = 'aberto' and z.vencimento <= $1::date order by z.vencimento`, [hoje]);
+    const lista = ps.map(z => ({ ...z, du: diasUteisAte(hoje, z.vencimento, cal) }));
+    if (!lista.length) return { enviado: false, motivo: 'nenhum prazo de hoje ou vencido em aberto' };
+    const hojeN = lista.filter(z => z.du >= 0).length, venc = lista.length - hojeN;
+    const r = await enviarChat([
+      `*Vulp Jus · lembrete da tarde*`,
+      `${hojeN ? `${hojeN} prazo(s) vencem hoje` : ''}${hojeN && venc ? ' e ' : ''}${venc ? `${venc} vencido(s) ainda sem baixa` : ''}.`,
+      ...lista.slice(0, 25).map(linhaChat),
+      'Se já foi cumprido, dê baixa na Agenda.',
+      linkApp(),
+    ].filter(Boolean).join('\n'), `resumo-${hoje}`);
+    if (!r.ok) throw new Error(`Google Chat: ${r.erro}`);
+    return { enviado: true, hoje: hojeN, vencidos: venc };
   });
 }
 
