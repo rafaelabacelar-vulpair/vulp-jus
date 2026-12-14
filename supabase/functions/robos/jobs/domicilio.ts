@@ -19,8 +19,9 @@ import { enviarEmail } from '../../_shared/email.ts';
 import { layout, tabela, destaque, paragrafo, esc } from '../../_shared/email-layout.ts';
 import { enviarChat, chatAtivo, linkApp } from '../../_shared/chat.ts';
 
-const API = () => env('DOMICILIO_API_URL', 'https://gateway.cloud.pje.jus.br/domicilio-eletronico')!.replace(/\/$/, '');
-const TOKEN_URL = () => env('DOMICILIO_TOKEN_URL', 'https://sso.cloud.pje.jus.br/auth/realms/pje/protocol/openid-connect/token')!;
+const CANDIDATOS_API = ['https://gateway.cloud.pje.jus.br/domicilio-eletronico', 'https://domicilio-eletronico.pdpj.jus.br'];
+let apiBoa: string | null = null;
+const API = () => (env('DOMICILIO_API_URL') ?? apiBoa ?? CANDIDATOS_API[0]).replace(/\/$/, '');
 const USER_AGENT = 'VulpJus/1.0/VulpAir'; // o CNJ recusa (403) User-Agent fora do formato aplicação/versão/organização
 const PERMITIDOS = [/^\/api\/v1\/eu$/, /^\/api\/v1\/comunicacoes$/];
 
@@ -30,14 +31,36 @@ function credenciais(): Credencial[] {
     .filter(c => c.id && c.secret);
 }
 
-async function token(c: Credencial): Promise<string> {
-  const corpo = new URLSearchParams({ grant_type: 'client_credentials', client_id: c.id, client_secret: c.secret });
-  const r = await fetch(TOKEN_URL(), { method: 'POST', signal: AbortSignal.timeout(20_000),
+// Endereços possíveis do SSO do CNJ (a documentação pública diverge entre realm "pje" e "pdpj").
+// Com DOMICILIO_TOKEN_URL definido, só ele é usado. Sem ele, tenta cada um e guarda o que aceitar.
+const CANDIDATOS_TOKEN = [
+  'https://sso.cloud.pje.jus.br/auth/realms/pje/protocol/openid-connect/token',
+  'https://sso.cloud.pje.jus.br/auth/realms/pdpj/protocol/openid-connect/token',
+  'https://sso.cnj.jus.br/auth/realms/pdpj/protocol/openid-connect/token',
+  'https://sso.cnj.jus.br/auth/realms/pje/protocol/openid-connect/token',
+];
+let tokenUrlBoa: string | null = null;
+const tentativasToken: Record<string, string> = {};
+
+async function pedirToken(url: string, c: Credencial) {
+  const corpo = new URLSearchParams({ grant_type: 'client_credentials', client_id: c.id.trim(), client_secret: c.secret.trim() });
+  const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(20_000),
     headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': USER_AGENT }, body: corpo });
-  if (!r.ok) throw new Error(`Domicílio: token recusado (HTTP ${r.status}): ${(await r.text()).slice(0, 200)}`);
-  const j = await r.json();
-  if (!j.access_token) throw new Error('Domicílio: resposta do token sem access_token');
-  return j.access_token;
+  const txt = await r.text();
+  if (!r.ok) throw new Error(`HTTP ${r.status}: ${txt.slice(0, 160)}`);
+  const j = JSON.parse(txt);
+  if (!j.access_token) throw new Error('resposta sem access_token');
+  return j.access_token as string;
+}
+
+async function token(c: Credencial): Promise<string> {
+  const fixo = env('DOMICILIO_TOKEN_URL');
+  const lista = fixo ? [fixo] : tokenUrlBoa ? [tokenUrlBoa] : CANDIDATOS_TOKEN;
+  for (const url of lista) {
+    try { const tk = await pedirToken(url, c); tokenUrlBoa = url; tentativasToken[url] = 'aceitou'; return tk; }
+    catch (e) { tentativasToken[url] = e instanceof Error ? e.message : String(e); }
+  }
+  throw new Error(`Domicílio: token recusado em todos os endereços: ${JSON.stringify(tentativasToken)}`);
 }
 
 /** Única porta de saída para a API do Domicílio: só GET, só as duas leituras permitidas. */
@@ -53,7 +76,14 @@ async function lerApi<T = any>(caminho: string, tk: string, params: Record<strin
 }
 
 async function quemSou(tk: string) {
-  const eu = await lerApi<any>('/api/v1/eu', tk);
+  let eu: any = null; const falhas: string[] = [];
+  const bases = env('DOMICILIO_API_URL') || apiBoa ? [null] : CANDIDATOS_API;
+  for (const b of bases) {
+    if (b) apiBoa = b;
+    try { eu = await lerApi<any>('/api/v1/eu', tk); break; }
+    catch (e) { falhas.push(`${API()}: ${e instanceof Error ? e.message : String(e)}`); if (b) apiBoa = null; }
+  }
+  if (!eu) throw new Error(`Domicílio: /eu falhou: ${falhas.join(' | ')}`);
   const perfil = (eu?.perfis ?? []).find((p: any) => p?.tenantId) ?? {};
   return { tenantId: perfil.tenantId as string | undefined, empresa: perfil.tenantName ?? eu?.pessoa?.nome ?? null,
     cnpj: eu?.pessoa?.cpfCnpj ?? perfil.documento ?? null, cadastro: eu?.pessoa?.statusCadastro ?? null,
@@ -172,8 +202,13 @@ export async function testarDomicilio() {
           dataInicio: iso(new Date(Date.now() - 30 * 86_400_000)), dataFim: iso(new Date()) }, eu.tenantId);
         total = r?.page?.count ?? (r?.data ?? []).length;
       }
-      out[c.rotulo] = { ok: true, empresa: eu.empresa, cnpj: eu.cnpj, cadastro: eu.cadastro, termoPendente: eu.termoPendente, comunicacoes30dias: total };
-    } catch (e) { out[c.rotulo] = { ok: false, erro: e instanceof Error ? e.message : String(e) }; }
+      out[c.rotulo] = { ok: true, tokenUrl: tokenUrlBoa, api: API(), empresa: eu.empresa, cnpj: eu.cnpj, cadastro: eu.cadastro, termoPendente: eu.termoPendente, comunicacoes30dias: total };
+    } catch (e) {
+      // Ajuda a achar erro de cópia sem expor o segredo: tamanho e espaços nas pontas.
+      const conferir = (v: string) => ({ tamanho: v.length, espacosNasPontas: v !== v.trim() });
+      out[c.rotulo] = { ok: false, erro: e instanceof Error ? e.message : String(e), tokenUrl: tokenUrlBoa,
+        clientIdInicio: c.id.trim().slice(0, 6), clientId: conferir(c.id), clientSecret: conferir(c.secret) };
+    }
   }
   return out;
 }
