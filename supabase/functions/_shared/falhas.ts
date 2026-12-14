@@ -13,6 +13,7 @@ export const NOMES: Record<string, string> = {
   datajud: 'Andamentos (DataJud)', indices: 'Índices de correção (Banco Central)', valores: 'Recálculo dos valores',
   alertas: 'Resumo diário de prazos', demandas: 'Envio de demandas aos escritórios', convites: 'Envio de convites de acesso',
   chat_prazos: 'Lembrete de prazos no Google Chat',
+  domicilio: 'Comunicações do Domicílio Judicial Eletrônico',
 };
 
 function oQueFazer(job: string, erro: string): string {

@@ -7,13 +7,13 @@ import { enviarEmail } from './email.ts';
 import { layout, tabela, paragrafo, destaque, esc } from './email-layout.ts';
 import { NOMES } from './falhas.ts';
 
-const CONSULTAS = new Set(['djen', 'djen_carteira', 'datajud', 'ler', 'indices']);
+const CONSULTAS = new Set(['djen', 'djen_carteira', 'datajud', 'ler', 'indices', 'domicilio']);
 const ROTULOS: Record<string, string> = {
   periodo: 'Período', filtros: 'Buscas feitas', encontradas: 'Publicações encontradas', novas: 'Publicações novas',
   processosNovos: 'Processos novos', processos: 'Processos consultados', falhas: 'Falhas', lote: 'Processos na rodada',
   consultados: 'Consultados com sucesso', andamentosNovos: 'Andamentos novos', naoEncontrados: 'Não encontrados no DataJud',
   semEndpoint: 'Sem cobertura no DataJud', adiados: 'Ficaram para a próxima rodada', segundos: 'Duração (segundos)',
-  pendentes: 'Pendentes', lidas: 'Lidas', paraConferir: 'Para conferir', lidasPorRegras: 'Lidas por regras (sem IA)', erro: 'Erro',
+  pendentes: 'Pendentes', credenciais: 'CNPJs consultados', citacoesNovas: 'Citações novas', lidas: 'Lidas', paraConferir: 'Para conferir', lidasPorRegras: 'Lidas por regras (sem IA)', erro: 'Erro',
 };
 
 function manchete(job: string, st: string, r: Record<string, any>): string {
@@ -22,6 +22,7 @@ function manchete(job: string, st: string, r: Record<string, any>): string {
   if (job === 'datajud') return `${r.consultados ?? 0} processo(s), ${r.andamentosNovos ?? 0} andamento(s) novo(s)`;
   if (job === 'ler') return r.lidas ? `${r.lidas} publicação(ões) lida(s)` : 'nada para ler';
   if (job === 'indices') return 'índices atualizados';
+  if (job === 'domicilio') return r.novas ? `${r.novas} comunicação(ões) nova(s)` : 'nenhuma comunicação nova';
   return 'concluída';
 }
 

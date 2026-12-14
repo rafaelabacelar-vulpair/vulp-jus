@@ -267,7 +267,19 @@ Quando o sistema virar o oficial, vale pedir o plano Pro (US$ 25/mês) pelos bac
 O que vai para o espaço:
 - 07h37, dias úteis: resumo dos prazos dos próximos 5 dias úteis e publicações a revisar (mesmo conteúdo do e-mail).
 - Na leitura das publicações (a cada 20 min): publicações marcadas como urgentes (citação, liminar, penhora, audiência).
-- 14h37, dias úteis: lembrete dos prazos que vencem hoje ou já venceram e seguem abertos (robô `chat_prazos`), no mesmo fio do resumo do dia.
+- 14h37, dias úteis: lembrete dos prazos que vencem hoje ou já venceram e seguem abertos (robô `chat_prazos`).
 
 Sem o segredo, nada é enviado ao Chat. Se a opção "Adicionar webhooks" não aparecer, o administrador do Google Workspace precisa liberar webhooks de entrada.
 Teste manual: `select chamar_robos(array['chat_prazos']);`
+
+## Domicílio Judicial Eletrônico
+
+Credencial: Domicílio > Gestão de clientes (gestao-clientes.pdpj.jus.br) > Credenciais > linha Produção do DJE. Segredos nas Edge Functions:
+`DOMICILIO_CLIENT_ID`, `DOMICILIO_CLIENT_SECRET` (Colortel S A, 42.183.442/0001-60) e, se houver, `DOMICILIO_CLIENT_ID_2`, `DOMICILIO_CLIENT_SECRET_2` (Colortel Locação).
+
+O robô `domicilio` só lê a lista de comunicações (GET /api/v1/eu e GET /api/v1/comunicacoes). Ele nunca abre o inteiro teor (PUT /api/v1/processos/{p}/comunicacoes/{c}), que registra ciência; o código recusa qualquer outra chamada.
+As comunicações novas entram na caixa de Publicações (fonte Domicílio, citações como urgentes) e geram e-mail ao jurídico e mensagem no Google Chat.
+
+Horários: dias úteis de hora em hora, 07h23 a 19h23; sábado e domingo às 09h23.
+Teste seguro (não grava nada): `select chamar_robos(array['domicilio_teste']);`
+Endereços (se o CNJ mudar): segredos opcionais `DOMICILIO_API_URL` e `DOMICILIO_TOKEN_URL`.

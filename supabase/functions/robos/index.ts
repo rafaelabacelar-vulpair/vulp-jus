@@ -10,6 +10,7 @@ import { atualizarIndices } from './jobs/indices.ts';
 import { recalcularValores } from './jobs/valores.ts';
 import { enviarResumoPrazos, enviarDemandas, lembretePrazosChat } from './jobs/alertas.ts';
 import { enviarConvites } from './jobs/convites.ts';
+import { consultarDomicilio, testarDomicilio } from './jobs/domicilio.ts';
 
 // Primeiro teste depois do deploy: confirma a região e se cada fonte aceita o acesso.
 async function diagnostico() {
@@ -41,6 +42,8 @@ const JOBS: Record<string, () => Promise<unknown>> = {
   demandas: () => enviarDemandas(),
   chat_prazos: () => lembretePrazosChat(),
   convites: () => enviarConvites(),
+  domicilio: () => consultarDomicilio(),
+  domicilio_teste: () => testarDomicilio(),
 };
 
 Deno.serve(async req => {
