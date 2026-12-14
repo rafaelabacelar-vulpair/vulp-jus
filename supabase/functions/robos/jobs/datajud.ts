@@ -50,6 +50,14 @@ export async function atualizarDatajud(lote = Number(env('DATAJUD_LOTE', '15')))
             [p.id, m.dataHora, m.codigo ?? null, m.nome, comp || null, h]);
           novos += ins.length;
         }
+        // Para os indicadores: assuntos (TPU) e município do órgão julgador (UF)
+        const src = hits[0]?._source;
+        if (src) {
+          const assuntos = (src.assuntos ?? []).flat(3).filter((x: any) => x?.nome).map((x: any) => ({ codigo: x.codigo ?? null, nome: String(x.nome) }));
+          const ibge = Number(src.orgaoJulgador?.codigoMunicipioIBGE) || null;
+          await q(`update processos set assuntos = coalesce($2::jsonb, assuntos), municipio_ibge = coalesce($3, municipio_ibge),
+                     uf = coalesce(uf_ibge($3), uf) where id = $1`, [p.id, assuntos.length ? JSON.stringify(assuntos) : null, ibge]);
+        }
         await q(`update processos p set datajud_consultado_em = now(),
                    ultimo_andamento_em = a.ocorrido_em, ultimo_andamento = a.nome || coalesce(' (' || a.complemento || ')', '')
                  from (select ocorrido_em, nome, complemento from andamentos where processo_id = $1 order by ocorrido_em desc limit 1) a

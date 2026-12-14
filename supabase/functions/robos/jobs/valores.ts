@@ -35,7 +35,7 @@ export async function recalcularValores() {
     }
     // Dívidas dos clientes: mesma correção, pela regra do contrato ou da sentença
     const ds = await q<any>(`select id, valor_original::float8 valor_original, data_base::text data_base, indice, regra_origem,
-      juros_am::float8 juros_am, multa_pct::float8 multa_pct from dividas where situacao in ('em_aberto','em_acordo')`);
+      juros_am::float8 juros_am, multa_pct::float8 multa_pct from dividas where situacao in ('em_aberto','em_acordo') and itens is null`); // as da planilha de débitos já vêm calculadas pelo financeiro
     let dividas = 0, dividasSemRegra = 0;
     for (const d of ds) {
       if (d.regra_origem === 'a_definir') { dividasSemRegra++; continue; }
