@@ -29,7 +29,7 @@ export async function enviarResumoPrazos() {
       esc(z.descricao), esc(z.escritorio ?? 'Interno')]);
     const vencidos = urg.filter(z => z.du < 0).length, hojeN = urg.filter(z => z.du === 0).length;
     const link = env('APP_URL');
-    const chat = chatAtivo() ? await enviarChat(textoChatResumo(urg, revisar, hoje), `resumo-${hoje}`) : null;
+    const chat = chatAtivo() ? await enviarChat(textoChatResumo(urg, revisar, hoje)) : null;
     if (!para.length) return { enviado: false, motivo: 'EMAIL_JURIDICO vazio', chat: chat?.ok ?? null, erroChat: chat?.erro };
     await enviarEmail({
       para,
@@ -84,7 +84,7 @@ export async function lembretePrazosChat() {
       ...lista.slice(0, 25).map(linhaChat),
       'Se já foi cumprido, dê baixa na Agenda.',
       linkApp(),
-    ].filter(Boolean).join('\n'), `resumo-${hoje}`);
+    ].filter(Boolean).join('\n'));
     if (!r.ok) throw new Error(`Google Chat: ${r.erro}`);
     return { enviado: true, hoje: hojeN, vencidos: venc };
   });
