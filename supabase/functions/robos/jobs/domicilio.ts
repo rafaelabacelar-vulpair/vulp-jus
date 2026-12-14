@@ -129,14 +129,23 @@ async function gravar(lista: any[], cnpjPadrao: string | null) {
     const disp = String(c.dataComunicacao ?? hojeSP()).slice(0, 10);
     const empresa = String(c.documentoDestinatario ?? cnpjPadrao ?? '').replace(/\D/g, '') || null;
     const texto = textoDe(c);
+    // parte contrária e polo da Vulp, pelo papel do destinatário na comunicação
+    const nomes = (l: any[]) => [...new Set((l ?? []).map((x: any) => String(x?.nome ?? '').trim()).filter(Boolean))];
+    const polo = c.parteInteressada === 'REU' ? 'passivo' : c.parteInteressada === 'RECLAMANTE' ? 'ativo' : null;
+    const outros = polo === 'passivo' ? nomes(c.autoresReclamantes) : polo === 'ativo' ? nomes(c.reus) : [];
+    const parte = outros.length ? (outros.length > 3 ? `${outros.slice(0, 3).join('; ')} e outros` : outros.join('; ')) : null;
     let processoId = numero ? (await q<{ id: string }>('select id from processos where numero_cnj = $1 order by incidente limit 1', [numero]))[0]?.id ?? null : null;
     if (numero && !processoId) {
       const [novo] = await q<{ id: string }>(
-        `insert into processos (numero_cnj, segmento, tribunal, tribunal_sigla, ano_distribuicao, polo, classe, vara, origem, a_revisar, empresa_cnpj, ultimo_andamento_em, ultimo_andamento)
-         values ($1,$2,$3,$4,$5,'revisar',$6,$7,'publicacao',true,$8,$9,$10)
+        `insert into processos (numero_cnj, segmento, tribunal, tribunal_sigla, ano_distribuicao, polo, classe, vara, origem, a_revisar, empresa_cnpj, ultimo_andamento_em, ultimo_andamento, parte_contraria)
+         values ($1,$2,$3,$4,$5,coalesce($11::polo,'revisar'),$6,$7,'publicacao',true,$8,$9,$10,$12)
          on conflict (numero_cnj, incidente) do update set atualizado_em = now() returning id`,
-        [numero, cnj!.segmento, cnj!.tribunal, siglaTribunal(cnj!.segmento, cnj!.tribunal), cnj!.ano, c.classe ?? null, c.orgaoLegal ?? null, empresa, disp, texto.slice(0, 500)]);
+        [numero, cnj!.segmento, cnj!.tribunal, siglaTribunal(cnj!.segmento, cnj!.tribunal), cnj!.ano, c.classe ?? null, c.orgaoLegal ?? null, empresa, disp, texto.slice(0, 500), polo, parte]);
       processoId = novo.id;
+    } else if (processoId && (parte || polo)) {
+      await q(`update processos set parte_contraria = coalesce(nullif(trim(parte_contraria), ''), $2),
+                 polo = case when polo = 'revisar' and $3::polo is not null then $3::polo else polo end
+               where id = $1 and (coalesce(trim(parte_contraria), '') = '' or polo = 'revisar')`, [processoId, parte, polo]);
     }
     const h = createHash('sha256').update('domicilio|' + c.numeroComunicacao).digest('hex');
     const r = await q<{ id: string }>(

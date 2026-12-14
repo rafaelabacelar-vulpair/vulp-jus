@@ -22,7 +22,7 @@ import { extrairCnjs, parseCnj, siglaTribunal } from '../../_shared/core/index.t
 import { q, parametro, execucao, log } from '../../_shared/db.ts';
 import { getJson, pausa } from '../../_shared/http.ts';
 import { hojeSP } from '../../_shared/calendario.ts';
-import { variantesOab, nomesEmpresa, empresaDaPublicacao, type Empresa, type Oab, type Comunicacao } from '../../_shared/djen.ts';
+import { variantesOab, partesDaPublicacao, nomesEmpresa, empresaDaPublicacao, type Empresa, type Oab, type Comunicacao } from '../../_shared/djen.ts';
 
 const API = env('DJEN_API_URL', 'https://comunicaapi.pje.jus.br/api/v1/comunicacao')!;
 const POR_PAGINA = 50;
@@ -63,18 +63,24 @@ async function gravar(lista: Comunicacao[], empresas: Empresa[], origem: string)
     const numero = parseCnj(String(c.numeroprocessocommascara ?? c.numero_processo ?? c.numeroProcesso ?? ''))?.formatado ?? extrairCnjs(texto)[0] ?? null;
     const disp = String(c.data_disponibilizacao ?? c.datadisponibilizacao ?? c.dataDisponibilizacao ?? hoje).slice(0, 10);
     const empresa = empresaDaPublicacao(c, empresas);
+    const { parte, polo } = partesDaPublicacao(c, empresas);
     let processoId = numero ? (await q<{ id: string }>('select id from processos where numero_cnj = $1 order by incidente limit 1', [numero]))[0]?.id ?? null : null;
 
     if (numero && !processoId) {
       const cnj = parseCnj(numero)!;
       const [novo] = await q<{ id: string }>(
-        `insert into processos (numero_cnj, segmento, tribunal, tribunal_sigla, ano_distribuicao, polo, classe, vara, origem, a_revisar, empresa_cnpj, ultimo_andamento_em, ultimo_andamento)
-         values ($1,$2,$3,$4,$5,'revisar',$6,$7,'publicacao',true,$8,$9,$10)
+        `insert into processos (numero_cnj, segmento, tribunal, tribunal_sigla, ano_distribuicao, polo, classe, vara, origem, a_revisar, empresa_cnpj, ultimo_andamento_em, ultimo_andamento, parte_contraria)
+         values ($1,$2,$3,$4,$5,coalesce($11::polo,'revisar'),$6,$7,'publicacao',true,$8,$9,$10,$12)
          on conflict (numero_cnj, incidente) do update set atualizado_em = now() returning id`,
         [numero, cnj.segmento, cnj.tribunal, c.siglaTribunal ?? siglaTribunal(cnj.segmento, cnj.tribunal), cnj.ano,
-         c.nomeClasse ?? null, c.nomeOrgao ?? null, empresa, disp, texto.slice(0, 500)]);
+         c.nomeClasse ?? null, c.nomeOrgao ?? null, empresa, disp, texto.slice(0, 500), polo, parte]);
       processoId = novo.id;
       processosNovos++;
+    } else if (processoId && (parte || polo)) {
+      // completa o que faltar: parte contrária vazia e polo ainda a revisar (nunca troca o que o jurídico já definiu)
+      await q(`update processos set parte_contraria = coalesce(nullif(trim(parte_contraria), ''), $2),
+                 polo = case when polo = 'revisar' and $3::polo is not null then $3::polo else polo end
+               where id = $1 and (coalesce(trim(parte_contraria), '') = '' or polo = 'revisar')`, [processoId, parte, polo]);
     }
 
     const r = await q(
@@ -132,5 +138,40 @@ export async function varrerCarteira(lote = Number(env('DJEN_CARTEIRA_LOTE', '40
     if (ps.length && falhas === ps.length) throw new Error('DJEN não respondeu a nenhuma consulta de processo');
     const g = await gravar(achadas, empresas, 'carteira');
     return { periodo: `${inicio} a ${fim}`, processos: ps.length, falhas, encontradas: achadas.length, ...g };
+  });
+}
+
+/**
+ * Passada única nos processos sem parte contrária ou com polo a revisar: consulta o DJEN pelo número
+ * (último ano), lê os destinatários e completa parte e polo. Não grava as publicações antigas
+ * (não enchem a caixa de revisão) e nunca troca o que o jurídico já definiu.
+ */
+export async function completarPartes(lote = 25, diasAtras = 365) {
+  return execucao('djen_partes', async () => {
+    const fim = hojeSP();
+    const inicio = dia(new Date(Date.now() - diasAtras * 86_400_000));
+    const empresas = await parametro<Empresa[]>('monitorar_empresas', []);
+    const ps = await q<{ id: string; numero_cnj: string }>(
+      `select id, numero_cnj from processos
+        where segmento is not null and partes_consultado_em is null and (coalesce(trim(parte_contraria), '') = '' or polo = 'revisar')
+        order by criado_em desc limit $1`, [lote]);
+    let completados = 0, falhas = 0;
+    for (const p of ps) {
+      try {
+        const lista = await buscar({ numeroProcesso: so(p.numero_cnj) }, inicio, fim);
+        const achado = lista.map(c => partesDaPublicacao(c, empresas)).find(x => x.parte || x.polo);
+        if (achado) {
+          const r = await q(`update processos set parte_contraria = coalesce(nullif(trim(parte_contraria), ''), $2),
+                       polo = case when polo = 'revisar' and $3::polo is not null then $3::polo else polo end
+                     where id = $1 and (coalesce(trim(parte_contraria), '') = '' or polo = 'revisar') returning id`, [p.id, achado.parte, achado.polo]);
+          if (r.length) completados++;
+        }
+      } catch (e) { falhas++; log('djen_partes', p.numero_cnj, String(e)); continue; }
+      await q('update processos set partes_consultado_em = now() where id = $1', [p.id]);
+    }
+    if (ps.length && falhas === ps.length) throw new Error('DJEN não respondeu a nenhuma consulta de processo');
+    const [{ faltam }] = await q<{ faltam: number }>(`select count(*)::int faltam from processos where segmento is not null and partes_consultado_em is null
+      and (coalesce(trim(parte_contraria), '') = '' or polo = 'revisar')`);
+    return { consultados: ps.length, completados, falhas, faltam };
   });
 }

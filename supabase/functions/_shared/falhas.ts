@@ -14,6 +14,7 @@ export const NOMES: Record<string, string> = {
   alertas: 'Resumo diário de prazos', demandas: 'Envio de demandas aos escritórios', convites: 'Envio de convites de acesso',
   chat_prazos: 'Lembrete de prazos no Google Chat',
   domicilio: 'Comunicações do Domicílio Judicial Eletrônico',
+  djen_partes: 'Parte contrária e polo pelas publicações',
 };
 
 function oQueFazer(job: string, erro: string): string {

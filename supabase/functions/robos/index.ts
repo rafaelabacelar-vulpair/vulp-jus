@@ -3,7 +3,7 @@
 //
 // POST /functions/v1/robos   { "jobs": ["djen", "ler"] }   header: x-robo-segredo: <ROBO_SEGREDO>
 import { env } from '../_shared/env.ts';
-import { capturarDjen, varrerCarteira } from './jobs/djen.ts';
+import { capturarDjen, varrerCarteira, completarPartes } from './jobs/djen.ts';
 import { lerPublicacoes } from './jobs/ler.ts';
 import { atualizarDatajud } from './jobs/datajud.ts';
 import { atualizarIndices } from './jobs/indices.ts';
@@ -43,6 +43,7 @@ const JOBS: Record<string, () => Promise<unknown>> = {
   chat_prazos: () => lembretePrazosChat(),
   convites: () => enviarConvites(),
   domicilio: () => consultarDomicilio(),
+  djen_partes: () => completarPartes(),
   domicilio_teste: () => testarDomicilio(),
 };
 

@@ -37,3 +37,22 @@ export function empresaDaPublicacao(c: Comunicacao, empresas: Empresa[]): string
   return null;
 }
 
+
+/**
+ * Parte contrária e polo da Vulp a partir dos destinatários da publicação (o DJEN informa o polo de cada um: A ou P).
+ * Quem não é empresa do grupo é a parte contrária; o polo do grupo vira o polo do processo.
+ */
+export function partesDaPublicacao(c: Comunicacao, empresas: Empresa[]): { parte: string | null; polo: 'ativo' | 'passivo' | null } {
+  const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[./-]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+  const chaves = empresas.flatMap(e => nomesEmpresa(e)).map(n => norm(n).slice(0, 18)).filter(n => n.length >= 6);
+  const ehGrupo = (nome: string) => { const n = norm(nome); return /\b(COLORTEL|VULP AIR)\b/.test(n) || chaves.some(k => n.includes(k)); };
+  const poloDe = (p?: string) => { const x = String(p ?? '').trim().toUpperCase(); return x.startsWith('A') ? 'A' : x.startsWith('P') ? 'P' : ''; };
+  const dest = (c.destinatarios ?? []).filter(d => d.nome && String(d.nome).trim()).map(d => ({ nome: String(d.nome).trim(), polo: poloDe(d.polo) }));
+  const grupo = dest.find(d => ehGrupo(d.nome));
+  const outros = dest.filter(d => !ehGrupo(d.nome));
+  const contra = grupo?.polo ? outros.filter(d => d.polo && d.polo !== grupo.polo) : outros;
+  const nomes = [...new Set((contra.length ? contra : outros).map(d => d.nome))];
+  const parte = nomes.length ? (nomes.length > 3 ? `${nomes.slice(0, 3).join('; ')} e outros` : nomes.join('; ')) : null;
+  const polo = grupo?.polo === 'A' ? 'ativo' : grupo?.polo === 'P' ? 'passivo' : null;
+  return { parte: grupo ? parte : null, polo };
+}
