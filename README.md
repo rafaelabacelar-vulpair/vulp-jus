@@ -93,14 +93,26 @@ No painel do Supabase, em produção:
 
 ## Papéis
 
+Revistos em 16/12/2026: os processos passam a ser todos conduzidos por escritórios terceirizados, e o sistema vira o lugar de acompanhar e conversar.
+
 | Papel | Vê | Altera |
 |---|---|---|
-| `admin` | tudo | usuários, convites, permissões, parâmetros e tudo do jurídico |
-| `juridico` | tudo | processos, prazos, publicações, demandas, acordos, custas, dívidas |
-| `diretoria` | tudo | aprova acordos fora da alçada; conversa com escritórios |
-| `financeiro` | tudo | dívidas, parcelas, custas, índices, fechamentos |
-| `leitura` | tudo, menos auditoria | nada (papel inicial de quem entra com e-mail da empresa) |
-| `escritorio` | só o que foi atribuído a ele, sem valores | resposta das demandas, mensagens, pedido de custas |
+| `admin` (Administrador) | tudo | tudo, inclusive Acessos e Configurações |
+| `juridico` (Jurídico) | tudo | tudo, menos Acessos e Configurações; aprova acordo fora da alçada (POL-142) |
+| `escritorio` (Escritório) | tudo dos processos atribuídos a ele e dos vinculados a eles, inclusive valores e prognóstico | tudo nesses processos, menos trocar o escritório responsável, aprovar acordo fora da alçada, fechar o mês e mexer em Acessos e Configurações |
+| `leitura` (Visualizador) | tudo, inclusive auditoria | nada |
+
+O banco garante cada regra (RLS e gatilhos, testados em `supabase/tests/seguranca.sql`); a tela só esconde o que o perfil não pode usar.
+
+## Conversa por processo
+
+Cada processo tem uma conversa em grupo entre o jurídico e as pessoas do escritório responsável (aba **Conversa** da ficha e tela **Conversas**).
+Publicações, andamentos, prazos e custas podem ser mandados para a conversa com uma data de retorno: a cobrança fica em aberto até alguém marcar como resolvida.
+O aviso de mensagem nova aparece no próprio sistema (contador no menu, sino, aviso na tela e no título da aba), sem e-mail. As demandas antigas foram levadas para as conversas.
+
+## Custas e a planilha do financeiro
+
+O status das custas vem da planilha **Controle de Custas** (Pendente → Lançado no Bimer → Pago), por um Apps Script na própria planilha. Ver [`docs/CUSTAS-PLANILHA.md`](docs/CUSTAS-PLANILHA.md).
 
 A matriz fica na tabela `permissoes`, e um admin pode ajustá-la sem mexer no código.
 

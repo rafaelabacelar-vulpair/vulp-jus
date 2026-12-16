@@ -20,7 +20,7 @@ export async function enviarConvites() {
     for (const c of cs) {
       const ate = new Date(c.expira_em).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
       const onde = c.papel === 'escritorio' && c.escritorio
-        ? `como integrante do escritório <b>${esc(c.escritorio)}</b>. Você vai ver os processos que o jurídico da Vulp Air atribuir ao escritório, as demandas e as custas deles`
+        ? `como integrante do escritório <b>${esc(c.escritorio)}</b>. Você vai acompanhar tudo dos processos que o jurídico da Vulp Air atribuir ao escritório (andamentos, publicações, prazos, custas e valores) e conversar com o jurídico na conversa de cada processo`
         : `com acesso de ${esc(PAPEL[c.papel] ?? c.papel)}`;
       await enviarEmail({
         para: [c.email],

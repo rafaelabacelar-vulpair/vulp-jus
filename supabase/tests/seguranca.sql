@@ -13,6 +13,8 @@ insert into escritorios (id, nome, emails) values ('e0000000-0000-0000-0000-0000
 insert into processos (id, numero_cnj, polo, escritorio_id, valor_atualizado, prognostico, nota) values
   ('b0000000-0000-0000-0000-000000000001', '0000001-00.2024.8.19.0001', 'passivo', 'e0000000-0000-0000-0000-000000000001', 1000, 'provavel', 'estratégia interna'),
   ('b0000000-0000-0000-0000-000000000002', '0000002-00.2024.8.19.0001', 'ativo',   'e0000000-0000-0000-0000-000000000002', 2000, null, null);
+insert into processos (id, numero_cnj, polo, principal_id, vinculo) values
+  ('b0000000-0000-0000-0000-000000000003', '0000003-00.2025.8.19.0001', 'passivo', 'b0000000-0000-0000-0000-000000000001', 'execucao_provisoria');
 insert into demandas (id, processo_id, escritorio_id, assunto, mensagem) values
   ('d0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'Contestar', 'Prazo de 15 dias');
 
@@ -29,6 +31,8 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('a0000000-0000-0000-0000-000000000002', 'fernanda@vulpair.com.br', '{"full_name":"Fernanda"}'),
   ('a0000000-0000-0000-0000-000000000003', 'consulta@vulpair.com.br', '{}'),
   ('a0000000-0000-0000-0000-000000000004', 'a@esc.com', '{}');
+insert into convites (email, papel, escritorio_id) values ('b@esc.com', 'escritorio', 'e0000000-0000-0000-0000-000000000002');
+insert into auth.users (id, email) values ('a0000000-0000-0000-0000-000000000005', 'b@esc.com');
 select pg_temp.checar((select papel from perfis where email = 'admin@vulpair.com.br') = 'admin', 'primeiro admin entra pelo convite criado no SQL Editor');
 select pg_temp.checar((select papel from perfis where email = 'consulta@vulpair.com.br') = 'leitura', 'e-mail da Vulp Air entra com o papel do convite');
 select pg_temp.checar((select papel from perfis where email = 'a@esc.com') = 'escritorio', 'convidado entra com o papel do convite');
@@ -49,31 +53,83 @@ select pg_temp.como('a0000000-0000-0000-0000-000000000003', 'aal2');
 select pg_temp.checar((select count(*) from processos where numero_cnj like '000000_-00.2024.8.19.0001') = 2, 'consulta lê processos');
 update processos set prognostico = 'remoto';
 select pg_temp.checar((select count(*) from processos where prognostico = 'remoto' and numero_cnj like '000000_-00.2024.8.19.0001') = 0, 'consulta não consegue alterar');
-select pg_temp.checar((select count(*) from auditoria) = 0, 'consulta não lê auditoria');
+select pg_temp.checar((select count(*) from auditoria) > 0, 'visualizador acompanha a auditoria');
+do $$ begin
+  insert into mensagens (processo_id, texto) values ('b0000000-0000-0000-0000-000000000001', 'oi');
+  raise exception 'FALHOU: visualizador escreveu na conversa';
+exception when others then
+  if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: visualizador não escreve na conversa';
+end $$;
 update perfis set papel = 'admin' where id = auth.uid();
 select pg_temp.checar((select papel from perfis where id = auth.uid()) = 'leitura', 'ninguém altera o próprio papel');
 
 -- ---------- escritório ----------
 select pg_temp.como('a0000000-0000-0000-0000-000000000004', 'aal2');
-select pg_temp.checar((select count(*) from processos where numero_cnj like '000000_-00.2024.8.19.0001') = 0, 'escritório não lê a tabela de processos (valores e prognóstico)');
-select pg_temp.checar((select count(*) from v_escritorio_processos) = 1, 'escritório vê só o processo atribuído a ele, pela view restrita');
+select pg_temp.checar((select count(*) from processos where numero_cnj like '000000_-00.2024.8.19.0001') = 1, 'escritório vê só o processo atribuído a ele');
+select pg_temp.checar((select valor_atualizado from processos where id = 'b0000000-0000-0000-0000-000000000001') = 1000, 'escritório vê valores do processo dele');
+select pg_temp.checar((select count(*) from processos where id = 'b0000000-0000-0000-0000-000000000003') = 1, 'escritório vê o processo vinculado ao principal dele');
+update processos set prognostico = 'remoto' where id = 'b0000000-0000-0000-0000-000000000001';
+select pg_temp.checar((select prognostico::text from processos where id = 'b0000000-0000-0000-0000-000000000001') = 'remoto', 'escritório altera o prognóstico do processo dele');
+update processos set prognostico = 'remoto' where id = 'b0000000-0000-0000-0000-000000000002';
+do $$ begin
+  update processos set escritorio_id = null where id = 'b0000000-0000-0000-0000-000000000001';
+  raise exception 'FALHOU: escritório soltou o processo';
+exception when others then
+  if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: escritório não troca o escritório responsável (%)', sqlerrm;
+end $$;
 select pg_temp.checar((select count(*) from demandas) = 1, 'escritório vê só suas demandas');
 update demandas set resposta = 'Contestação protocolada' where id = 'd0000000-0000-0000-0000-000000000001';
 select pg_temp.checar((select status::text from demandas where id = 'd0000000-0000-0000-0000-000000000001') = 'respondida', 'escritório responde a demanda');
-do $$ begin
-  update demandas set assunto = 'outro' where id = 'd0000000-0000-0000-0000-000000000001';
-  raise exception 'FALHOU: escritório alterou o assunto';
-exception when others then
-  if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: escritório só altera a resposta (%)', sqlerrm;
-end $$;
-insert into mensagens (demanda_id, texto) values ('d0000000-0000-0000-0000-000000000001', 'Segue o protocolo.');
-select pg_temp.checar((select count(*) from mensagens) = 1, 'escritório conversa na própria demanda');
 do $$ begin
   insert into custas (escritorio_id, descricao, valor, status) values ('e0000000-0000-0000-0000-000000000002', 'x', 1, 'solicitada');
   raise exception 'FALHOU: escritório lançou custa em nome de outro';
 exception when others then
   if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: escritório não lança custa de outro escritório';
 end $$;
+insert into custas (processo_id, escritorio_id, descricao, valor, status) values ('b0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'Citação', 50, 'paga');
+select pg_temp.checar((select count(*) from custas where descricao = 'Citação') = 1, 'escritório lança custa no processo dele');
+do $$ begin
+  insert into acordos (processo_id, faixa, valor_base, desconto_pct, valor_total, fora_da_alcada, status, aprovado_por)
+  values ('b0000000-0000-0000-0000-000000000001', 5, 100, 50, 50, true, 'aceita', auth.uid());
+  raise exception 'FALHOU: escritório aprovou acordo fora da alçada';
+exception when others then
+  if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: escritório não aprova acordo fora da alçada (%)', sqlerrm;
+end $$;
+select pg_temp.checar((select count(*) from perfis where papel <> 'escritorio') >= 2 and (select count(*) from perfis where email = 'b@esc.com') = 0, 'escritório vê o jurídico, mas não as pessoas de outro escritório');
+select pg_temp.checar((select count(*) from auditoria) = 0, 'escritório não lê a auditoria');
+select pg_temp.checar((select count(*) from convites) = 0, 'escritório não vê convites');
+
+-- ---------- conversa do processo ----------
+insert into mensagens (demanda_id, texto) values ('d0000000-0000-0000-0000-000000000001', 'Segue o protocolo.');
+select pg_temp.checar((select processo_id from mensagens where texto = 'Segue o protocolo.') = 'b0000000-0000-0000-0000-000000000001', 'mensagem de demanda antiga cai na conversa do processo');
+insert into mensagens (processo_id, texto, autor_id) values ('b0000000-0000-0000-0000-000000000001', 'Contestação protocolada hoje.', 'a0000000-0000-0000-0000-000000000002');
+select pg_temp.checar((select autor_id from mensagens where texto = 'Contestação protocolada hoje.') = 'a0000000-0000-0000-0000-000000000004', 'ninguém escreve em nome de outro');
+select pg_temp.checar((select autor_org from mensagens where texto = 'Contestação protocolada hoje.') = 'Escritório A', 'mensagem leva o nome do escritório');
+do $$ begin
+  insert into mensagens (processo_id, texto) values ('b0000000-0000-0000-0000-000000000002', 'intrometido');
+  raise exception 'FALHOU: escritório escreveu em processo de outro';
+exception when others then
+  if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: escritório não escreve na conversa de processo de outro';
+end $$;
+insert into conversas_lidas (processo_id, lido_em) values ('b0000000-0000-0000-0000-000000000001', now() - interval '1 minute');  -- no teste tudo roda no mesmo instante
+
+select pg_temp.como('a0000000-0000-0000-0000-000000000002', 'aal2');
+insert into mensagens (processo_id, texto, tipo, ref_titulo, retorno_ate) values ('b0000000-0000-0000-0000-000000000001', 'Viu esta intimação? Já providenciou?', 'publicacao', 'Intimação de 10/12', current_date + 3);
+select pg_temp.checar((select novas from v_conversas where processo_id = 'b0000000-0000-0000-0000-000000000001') >= 1, 'jurídico vê mensagens novas do escritório');
+select pg_temp.checar((select count(*) from mensagens where processo_id = 'b0000000-0000-0000-0000-000000000002') = 0 and (select count(*) from v_conversas) = 1, 'resumo das conversas só com o que tem mensagem');
+
+select pg_temp.como('a0000000-0000-0000-0000-000000000004', 'aal2');
+select pg_temp.checar((select novas from v_conversas where processo_id = 'b0000000-0000-0000-0000-000000000001') = 1, 'escritório recebe aviso da mensagem nova do jurídico');
+select pg_temp.checar((select cobrancas_abertas from v_conversas where processo_id = 'b0000000-0000-0000-0000-000000000001') = 1, 'cobrança fica em aberto');
+update mensagens set resolvida_em = now() where ref_titulo = 'Intimação de 10/12';
+select pg_temp.checar((select resolvida_por from mensagens where ref_titulo = 'Intimação de 10/12') = 'a0000000-0000-0000-0000-000000000004', 'escritório marca a cobrança como resolvida');
+do $$ begin
+  update mensagens set texto = 'outro texto' where ref_titulo = 'Intimação de 10/12';
+  raise exception 'FALHOU: escritório mudou mensagem do jurídico';
+exception when others then
+  if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: só quem escreveu corrige a mensagem';
+end $$;
+select pg_temp.checar((select count(*) from conversas_lidas) = 1, 'cada um só vê as próprias leituras');
 
 -- ---------- desativação ----------
 select pg_temp.como('a0000000-0000-0000-0000-000000000001', 'aal2');

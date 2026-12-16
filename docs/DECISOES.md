@@ -14,6 +14,12 @@
 | 14/12/2026 | Histórico de acordos vem da planilha "Recuperação de crédito judicial" do jurídico (abas 2024, 2025, 2026) | É o controle que já existe; reimportar atualiza os mesmos acordos pelo nome do devedor |
 | 14/12/2026 | Acordo cumprido encerra o processo, que continua no sistema | Pedido da Fernanda: manter o histórico e o controle mesmo depois de quitado |
 | 14/12/2026 | Toda parcela de acordo paga entra no valor recuperado | Uma fonte só para o indicador, venha a parcela da planilha ou do botão "Marcar paga" |
+| 16/12/2026 | Todos os processos com escritórios terceirizados; o sistema é para acompanhar | Fernanda e Rafael |
+| 16/12/2026 | Escritório vê e faz tudo nos processos atribuídos a ele (e vinculados), inclusive valores; não troca o responsável | Para acompanharem o processo inteiro. Anotações também ficam visíveis a eles |
+| 16/12/2026 | Jurídico faz tudo menos Acessos e Configurações, e aprova acordo fora da alçada | Configurações só com o administrador |
+| 16/12/2026 | Visualizador vê tudo, inclusive auditoria, sem alterar | Acompanhar sem agir |
+| 16/12/2026 | Conversa em grupo por processo, com aviso no sistema e sem e-mail | Publicação, andamento, prazo ou custa vira cobrança com data de retorno. As demandas antigas foram para as conversas |
+| 16/12/2026 | Status das custas vem da planilha "Controle de Custas" do financeiro (Apps Script) | O pedido continua no formulário e a planilha manda no status; no sistema o status fica travado |
 | 15/12/2026 | "Perda" como quarta opção da chance de recuperação (Vulp autora) | Pedido da Fernanda; o crédito perdido sai do total "A recuperar" do Painel |
 
 ## Em aberto (jurídico + financeiro)
