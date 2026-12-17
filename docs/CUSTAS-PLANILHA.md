@@ -53,19 +53,28 @@ Precisa de alguém com acesso de edição à planilha (Rodrigo ou Micaelly) e de
    - a chave **publicável** (a mesma do `app/config.js`);
    - o segredo.
 
-### Na planilha (Rodrigo ou Micaelly)
+### Na planilha (Rodrigo, Micaelly ou Rafaela)
+
+A planilha já tem uma automação própria (`automatizarCustas`: copia o formulário para a Gestão, acha o comprovante no Drive, marca Pago e manda o e-mail). **Ela continua como está.** O script do Vulp Jus entra num arquivo separado, ao lado dela.
 
 1. Abra a planilha **Controle de Custas**. Vá em **Extensões > Apps Script**.
-2. Apague o que estiver no arquivo `Código.gs`. Cole todo o conteúdo de `scripts/planilha-custas.gs` (do GitHub do Vulp Jus) e salve.
-3. Volte para a planilha e recarregue a página. Aparece o menu **Vulp Jus**.
-4. Clique em **Vulp Jus > Configurar (uma vez)** e informe:
+2. **Não apague nada.** No painel da esquerda, ao lado de "Arquivos", clique em **+ > Script** e dê o nome `VulpJus`.
+3. Apague só o conteúdo de exemplo desse arquivo novo (`function myFunction() {}`), cole todo o conteúdo de `scripts/planilha-custas.gs` e salve (ícone de disquete).
+4. Na barra de cima do editor, escolha a função **vjConfigurar** e clique em **Executar**.
+5. O Google pede autorização. Escolha a conta e clique em **Permitir**. Se aparecer "O Google não verificou este app", clique em **Avançado > Acessar (não seguro)**: é o script da própria planilha.
+6. Volte para a aba da planilha: as perguntas aparecem lá. Informe:
    - o endereço do Supabase;
    - a chave publicável;
    - o segredo.
-5. O Google pede autorização. É o script da própria planilha pedindo para ler a planilha e falar com o Vulp Jus. Aceite.
-6. No fim, aparece o resumo da primeira sincronização: quantas linhas leu, quantas atualizou e quais ficaram sem processo.
+7. No fim, aparece o resumo da primeira sincronização: quantas linhas leu, quantas atualizou e quais ficaram sem processo. A partir daí a planilha tem o menu **Vulp Jus** (aparece ao abrir a planilha).
 
-Os gatilhos ficam em nome de quem instalou. Se essa pessoa sair da empresa, outra pessoa refaz o passo 4.
+O que o script do Vulp Jus faz e não faz junto com a automação:
+- só lê a planilha; não muda status, comprovante, e-mail nem o "Sim" que a automação marca;
+- o "Pago" que a automação marca sozinha (ao achar o comprovante no Drive) chega ao sistema em até 15 minutos;
+- a coluna escondida "ID Vulp Jus" fica depois das colunas da automação: na Gestão, na coluna N (L é o e-mail do solicitante e M, o aviso de e-mail enviado); nas respostas, na coluna M;
+- no Configurar, só os gatilhos do Vulp Jus são trocados; os da automação ficam como estão.
+
+Os gatilhos ficam em nome de quem instalou. Se essa pessoa sair da empresa, outra pessoa refaz os passos 4 a 6.
 
 ## Se algo der errado
 
