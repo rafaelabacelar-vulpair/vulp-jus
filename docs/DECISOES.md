@@ -20,6 +20,11 @@
 | 16/12/2026 | Visualizador vê tudo, inclusive auditoria, sem alterar | Acompanhar sem agir |
 | 16/12/2026 | Conversa em grupo por processo, com aviso no sistema e sem e-mail | Publicação, andamento, prazo ou custa vira cobrança com data de retorno. As demandas antigas foram para as conversas |
 | 16/12/2026 | Status das custas vem da planilha "Controle de Custas" do financeiro (Apps Script) | O pedido continua no formulário e a planilha manda no status; no sistema o status fica travado |
+| 16/12/2026 (reunião) | Escritório não vê Indicadores nem Escritórios; na publicação só dá ciência | O sistema é para o jurídico auditar os escritórios; prazo é obrigação contratual deles. O jurídico vê quem deu ciência e quando |
+| 16/12/2026 (reunião) | Acordo à vista, com entrada + parcelas, ou parcelado | A entrada é a parcela 0; o acordo só fica cumprido com tudo pago |
+| 16/12/2026 (reunião) | Risco lido pela posição: ré = chance de perda (provisão passiva); autora = chance de recuperação (contingência ativa) | Indicadores mostram as duas lado a lado |
+| 16/12/2026 (reunião) | Recebimentos de processos e acordos da antiga dona (Cristina) ficam fora do balanço | Marcação no acordo e no recebimento, herdada do processo |
+| 16/12/2026 (reunião) | Acordo sem processo entra e é ligado depois; execução e embargos do mesmo caso viram vinculados do processo do acordo | Linhas da planilha de acordos sem número; contar uma vez só nos indicadores |
 | 15/12/2026 | "Perda" como quarta opção da chance de recuperação (Vulp autora) | Pedido da Fernanda; o crédito perdido sai do total "A recuperar" do Painel |
 
 ## Em aberto (jurídico + financeiro)

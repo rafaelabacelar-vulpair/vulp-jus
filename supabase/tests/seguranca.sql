@@ -186,5 +186,77 @@ exception when others then
   if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: visualizador não importa acordos';
 end $$;
 
+-- ---------- reunião de 16/12: ciência do escritório ----------
+reset role;
+insert into publicacoes (id, fonte, hash, numero_cnj, processo_id, disponibilizada_em, texto, status)
+values ('c0000000-0000-0000-0000-000000000001', 'manual', 'teste-ciencia', '0000001-00.2024.8.19.0001', 'b0000000-0000-0000-0000-000000000001', '2026-12-16', 'Intimação', 'revisar');
+set local role authenticated;
+select pg_temp.como('a0000000-0000-0000-0000-000000000004', 'aal2');
+update publicacoes set ciencia_em = '2000-01-01' where id = 'c0000000-0000-0000-0000-000000000001';
+select pg_temp.checar((select ciencia_por = 'a0000000-0000-0000-0000-000000000004' and ciencia_em > now() - interval '1 minute' from publicacoes where id = 'c0000000-0000-0000-0000-000000000001'),
+  'escritório dá ciência na publicação (quem e quando vêm da sessão)');
+do $$ begin
+  update publicacoes set status = 'descartada' where id = 'c0000000-0000-0000-0000-000000000001';
+  raise exception 'FALHOU: escritório descartou publicação';
+exception when others then
+  if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: escritório não descarta nem confirma publicação';
+end $$;
+select pg_temp.como('a0000000-0000-0000-0000-000000000001', 'aal2');   -- administrador (a Fernanda foi desativada acima)
+do $$ begin
+  update publicacoes set ciencia_em = null where id = 'c0000000-0000-0000-0000-000000000001';
+  raise exception 'FALHOU: jurídico/admin mexeu na ciência do escritório';
+exception when others then
+  if sqlerrm like 'FALHOU%' then raise; end if; raise notice 'ok: jurídico (e o admin) não apaga nem forja a ciência do escritório';
+end $$;
+update publicacoes set status = 'sem_prazo' where id = 'c0000000-0000-0000-0000-000000000001';
+select pg_temp.checar((select status::text from publicacoes where id = 'c0000000-0000-0000-0000-000000000001') = 'sem_prazo', 'jurídico continua tratando a publicação');
+
+-- ---------- reunião de 16/12: acordos ----------
+select pg_temp.como('a0000000-0000-0000-0000-000000000001', 'aal2');
+reset role;
+insert into processos (id, numero_cnj, polo, titular) values
+  ('b0000000-0000-0000-0000-000000000010', '0000010-00.2023.8.19.0001', 'ativo', 'cristina'),
+  ('b0000000-0000-0000-0000-000000000011', '0000011-00.2024.8.19.0001', 'revisar', 'vulp'),
+  ('b0000000-0000-0000-0000-000000000012', '0000012-00.2024.8.19.0001', 'revisar', 'vulp');
+set local role authenticated;
+select importar_acordos('[
+  {"chave":"SEM PROCESSO","processo_id":null,"devedor":"Sem Processo Ltda","forma":"parcelado","status":"aceita",
+   "parcelas":[{"numero":1,"vencimento":"2026-10-05","valor":300,"pago_em":"2026-10-05"},{"numero":2,"vencimento":"2027-01-05","valor":300}]},
+  {"chave":"CASO COM EMBARGOS","processo_id":"b0000000-0000-0000-0000-000000000011","outros":["b0000000-0000-0000-0000-000000000012"],"devedor":"Caso Ltda","forma":"a_vista","status":"cumprida",
+   "parcelas":[{"numero":1,"vencimento":"2026-09-10","valor":800,"pago_em":"2026-09-10"}]}
+]'::jsonb);
+select pg_temp.checar((select processo_id is null from acordos where chave = 'SEM PROCESSO')
+  and (select count(*) from recebimentos where processo_id is null and valor = 300) = 1, 'acordo sem processo entra, e a parcela paga conta como recebida');
+select pg_temp.checar((select principal_id from processos where id = 'b0000000-0000-0000-0000-000000000012') = 'b0000000-0000-0000-0000-000000000011',
+  'outro processo do mesmo caso (embargos) fica vinculado ao processo do acordo');
+update acordos set processo_id = 'b0000000-0000-0000-0000-000000000010' where chave = 'SEM PROCESSO';
+select pg_temp.checar((select count(*) from recebimentos where processo_id = 'b0000000-0000-0000-0000-000000000010' and valor = 300) = 1, 'ligar o processo depois leva os recebimentos junto');
+select pg_temp.checar((select titular::text from acordos where chave = 'CASO COM EMBARGOS') = 'vulp', 'acordo herda a titularidade do processo');
+update acordos set titular = 'cristina' where chave = 'SEM PROCESSO';
+select pg_temp.checar((select titular::text from recebimentos where processo_id = 'b0000000-0000-0000-0000-000000000010' and valor = 300) = 'cristina',
+  'marcar o acordo como da Cristina tira os recebimentos do balanço da Vulp');
+insert into recebimentos (processo_id, recebido_em, valor, origem) values ('b0000000-0000-0000-0000-000000000010', '2026-12-01', 50, 'alvara');
+select pg_temp.checar((select titular::text from recebimentos where processo_id = 'b0000000-0000-0000-0000-000000000010' and origem = 'alvara') = 'cristina', 'recebimento lançado à mão herda a titularidade do processo');
+-- entrada + parcelas
+insert into acordos (id, processo_id, parcelas, valor_total, status, forma_pagamento, valor_entrada, entrada_vencimento)
+values ('ac000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000011', 2, 1000, 'aceita', 'entrada_parcelado', 400, '2026-12-10');
+insert into acordo_parcelas (acordo_id, numero, vencimento, valor) values
+  ('ac000000-0000-0000-0000-000000000001', 0, '2026-12-10', 400), ('ac000000-0000-0000-0000-000000000001', 1, '2027-01-10', 300), ('ac000000-0000-0000-0000-000000000001', 2, '2027-02-10', 300);
+update acordo_parcelas set pago_em = '2026-12-10' where acordo_id = 'ac000000-0000-0000-0000-000000000001' and numero = 0;
+select pg_temp.checar((select nota from recebimentos r join acordo_parcelas q on q.id = r.parcela_id where q.acordo_id = 'ac000000-0000-0000-0000-000000000001' and q.numero = 0) = 'Acordo · entrada', 'entrada paga vira recebimento');
+update acordo_parcelas set pago_em = '2027-01-10' where acordo_id = 'ac000000-0000-0000-0000-000000000001' and numero = 1;
+select pg_temp.checar((select status from acordos where id = 'ac000000-0000-0000-0000-000000000001') = 'aceita', 'acordo com saldo em aberto não fica cumprido');
+update acordo_parcelas set pago_em = '2027-02-10' where acordo_id = 'ac000000-0000-0000-0000-000000000001' and numero = 2;
+select pg_temp.checar((select status from acordos where id = 'ac000000-0000-0000-0000-000000000001') = 'cumprida', 'entrada e todas as parcelas pagas cumprem o acordo');
+select pg_temp.como('a0000000-0000-0000-0000-000000000005', 'aal2');
+select pg_temp.checar((select count(*) from acordos where processo_id is null) = 0 and (select count(*) from recebimentos where processo_id is null) = 0,
+  'escritório não vê acordos nem recebimentos sem processo');
+
+-- ---------- reunião de 16/12: planilha de custas ----------
+reset role;
+select pg_temp.checar(valor_planilha('1.200') = 1200 and valor_planilha('R$ 1.218,96.') = 1218.96 and valor_planilha('R$ 348.77') = 348.77, 'valores da planilha com ponto de milhar, ponto decimal e ponto no fim');
+select pg_temp.checar(status_planilha('Pago', 'ERRO SOLIC.' || chr(10) || 'CUSTA JÁ PAGA') = 'cancelada' and status_planilha('Pago', '') = 'paga', 'pedido duplicado na Gestão de Custas conta como cancelado');
+set local role authenticated;
+
 reset role;
 rollback;

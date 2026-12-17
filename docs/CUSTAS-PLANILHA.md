@@ -73,5 +73,5 @@ Os gatilhos ficam em nome de quem instalou. Se essa pessoa sair da empresa, outr
 |---|---|
 | "Segredo da planilha inválido" | O segredo do passo 4 não bate com o do cofre. Refaça **Configurar** |
 | A custa não aparece no processo | Confira o número do processo na planilha. Se estiver certo, o processo ainda não está no sistema: cadastre-o |
-| Pedido feito por engano ("ERRO SOLIC.") | Acrescente "Cancelado" às opções da coluna Status (Dados > Validação de dados) e use essa opção na linha. O sistema tira a custa dos totais |
+| Pedido feito por engano ("ERRO SOLIC.") | O sistema já trata como cancelada a linha com "ERRO SOLIC.", "CUSTA JÁ PAGA" ou "duplicado" na Observação, mesmo com Status Pago. Para deixar claro na planilha, acrescente "Cancelado" às opções da coluna Status (Dados > Validação de dados) |
 | Quer ver quando rodou | No Supabase: `select * from execucoes where job = 'custas_planilha' order by id desc limit 5;` |
