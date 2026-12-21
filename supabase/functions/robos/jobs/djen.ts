@@ -14,15 +14,16 @@ import { env } from '../../_shared/env.ts';
 //     e o CNPJ só serve para conferir quando aparece no texto.
 //
 // Três buscas, que se completam:
-//   1. empresas: razão social (e variações) de cada CNPJ do grupo  -> pega processos novos em que a Vulp é parte
+//   1. empresas: RAIZ do nome ("COLORTEL") + razão social e variações -> pega processos novos em que a Vulp é parte,
+//      com qualquer grafia (caso 3276384-53.2026.8.19.0001: o tribunal gravou "S A" e a busca exata não achou)
 //   2. oabs: advogados internos e dos escritórios parceiros       -> pega o que sai só em nome do advogado
 //   3. carteira: número de cada processo, em rodízio               -> rede de segurança para nome grafado diferente
 import { createHash } from 'node:crypto';
-import { extrairCnjs, parseCnj, siglaTribunal } from '../../_shared/core/index.ts';
+import { extrairCnjs, parseCnj, siglaTribunal, raizesBusca } from '../../_shared/core/index.ts';
 import { q, parametro, execucao, log } from '../../_shared/db.ts';
 import { getJson, pausa } from '../../_shared/http.ts';
 import { hojeSP } from '../../_shared/calendario.ts';
-import { variantesOab, partesDaPublicacao, nomesEmpresa, empresaDaPublicacao, type Empresa, type Oab, type Comunicacao } from '../../_shared/djen.ts';
+import { variantesOab, partesDaPublicacao, termosBuscaEmpresas, empresaDaPublicacao, type Empresa, type Oab, type Comunicacao } from '../../_shared/djen.ts';
 
 const API = env('DJEN_API_URL', 'https://comunicaapi.pje.jus.br/api/v1/comunicacao')!;
 const POR_PAGINA = 50;
@@ -95,27 +96,49 @@ async function gravar(lista: Comunicacao[], empresas: Empresa[], origem: string)
   return { novas, processosNovos };
 }
 
-/** Busca por empresas (razão social de cada CNPJ) e por OAB, nos últimos dias. */
+/**
+ * Início da janela: o menor entre "diasAtras" e o dia anterior à última execução que deu certo
+ * (até 30 dias). Assim, se o robô ficou dias sem rodar ou falhando, a próxima execução cobre o buraco.
+ */
+async function inicioJanela(job: string, diasAtras: number, limite = Math.max(30, diasAtras)): Promise<string> {
+  const [u] = await q<{ ultimo: string | null }>(
+    `select max(iniciado_em)::text ultimo from execucoes where job = $1 and status = 'ok'`, [job]);
+  const padrao = Date.now() - diasAtras * 86_400_000;
+  const desdeUltimo = u?.ultimo ? new Date(u.ultimo).getTime() - 86_400_000 : padrao;
+  const piso = Date.now() - limite * 86_400_000;
+  return dia(new Date(Math.max(piso, Math.min(padrao, desdeUltimo))));
+}
+
+/** Busca por empresas (raiz e razão social de cada CNPJ) e por OAB, desde a última execução boa. */
 export async function capturarDjen(diasAtras = Number(env('DJEN_DIAS', '3'))) {
   return execucao('djen', async () => {
     const fim = hojeSP();
-    const inicio = dia(new Date(Date.now() - diasAtras * 86_400_000));
+    const inicio = await inicioJanela('djen', diasAtras);
     const empresas = await parametro<Empresa[]>('monitorar_empresas', []);
     const oabs = await parametro<Oab[]>('monitorar_oabs', []);
 
     const filtros: Record<string, string>[] = [
-      ...empresas.flatMap(e => nomesEmpresa(e).map(n => ({ nomeParte: n }))),
+      ...termosBuscaEmpresas(empresas).map(n => ({ nomeParte: n })),
       ...oabs.flatMap(o => variantesOab(o).map(v => ({ numeroOab: v, ufOab: o.uf.toUpperCase() }))),
     ];
+    const raizes = new Set(raizesBusca(empresas));
     const vistos = new Map<string, Comunicacao>();
     let falhas = 0;
+    const raizesFalharam: string[] = [];
     for (const f of filtros) {
       try { for (const c of await buscar(f, inicio, fim)) vistos.set(hash(c), c); }
-      catch (e) { falhas++; log('djen', 'falha no filtro', f, String(e)); }
+      catch (e) {
+        falhas++; log('djen', 'falha no filtro', f, String(e));
+        if (f.nomeParte && raizes.has(f.nomeParte)) raizesFalharam.push(f.nomeParte);
+      }
     }
     if (filtros.length && falhas === filtros.length) throw new Error('DJEN não respondeu a nenhum filtro (bloqueio de IP ou API fora do ar)');
     const g = await gravar([...vistos.values()], empresas, 'nome/oab');
-    return { periodo: `${inicio} a ${fim}`, filtros: filtros.length, falhas, encontradas: vistos.size, ...g };
+    // A busca pela raiz é a que garante a captura: se ela falhou, a execução vai como erro (gera alerta)
+    // e a próxima cobre o período de novo, porque a janela começa na última execução boa.
+    if (raizesFalharam.length) throw new Error(`Busca pela raiz falhou (${raizesFalharam.join(', ')}); ${g.novas} publicações gravadas pelos outros filtros`);
+    const semOab = oabs.length ? {} : { aviso: 'monitorar_oabs vazio: nada é buscado pela OAB dos advogados' };
+    return { periodo: `${inicio} a ${fim}`, filtros: filtros.length, falhas, encontradas: vistos.size, ...g, ...semOab };
   });
 }
 
