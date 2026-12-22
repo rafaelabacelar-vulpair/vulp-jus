@@ -50,6 +50,9 @@ export async function atualizarDatajud(lote = Number(env('DATAJUD_LOTE', '15')))
             [p.id, m.dataHora, m.codigo ?? null, m.nome, comp || null, h]);
           novos += ins.length;
         }
+        // Classe oficial do CNJ (ex.: Carta Precatória Cível): só preenche quando está vazia. Prefere o 1º grau.
+        const classe = (hits.find((h: any) => /^(G1|JE)$/.test(h._source?.grau ?? '') && h._source?.classe?.nome) ?? hits.find((h: any) => h._source?.classe?.nome))?._source.classe.nome;
+        if (classe) await q(`update processos set classe = $2 where id = $1 and coalesce(trim(classe), '') = ''`, [p.id, String(classe)]);
         // Para os indicadores: assuntos (TPU) e município do órgão julgador (UF)
         const src = hits[0]?._source;
         if (src) {

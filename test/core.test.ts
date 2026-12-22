@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseCnj, dvValido, extrairCnjs, siglaTribunal, aliasDatajud,
-  calcularVencimento, diasUteisAte, feriadosNacionais, domingoDePascoa, iso,
+  calcularVencimento, diasUteisAte, quandoVence, resumoProvisao, feriadosNacionais, domingoDePascoa, iso,
   mesesEntre, atualizarValor, baseDoProcesso,
   poloDoPapel, remotoPorIdade, totalizar, simularAcordo,
 } from '../supabase/functions/_shared/core/index.ts';
@@ -108,5 +108,35 @@ describe('POL-142', () => {
   });
   it('acusa desconto acima da alçada', () => {
     expect(simularAcordo(10000, 5, 1, 85).foraDaAlcada).toBe(true);
+  });
+});
+
+describe('texto do prazo no recesso (e-mail de 22/12/2026)', () => {
+  const hoje = '2026-12-22';
+  it('não chama de amanhã o primeiro dia útil depois do recesso', () => {
+    expect(quandoVence(hoje, '2027-01-21', cal)).toBe('1 dia útil após o recesso');
+    expect(quandoVence(hoje, '2027-01-25', cal)).toBe('3 dias úteis após o recesso');
+    expect(quandoVence('2026-12-14', '2026-12-15', cal)).toBe('amanhã');
+    expect(quandoVence('2026-12-18', '2027-01-21', cal)).toBe('1 dia útil');
+  });
+  it('prazo vencido na véspera do recesso continua vencido, não vira hoje', () => {
+    expect(diasUteisAte(hoje, '2026-12-18', cal)).toBe(-1);
+    expect(quandoVence(hoje, '2026-12-18', cal)).toBe('vencido');
+    expect(quandoVence(hoje, hoje, cal)).toBe('hoje');
+  });
+});
+
+describe('provisionamento no e-mail de prazos', () => {
+  const t = (p: any) => { const r = resumoProvisao(p); return `${r.titulo} | ${r.detalhe}`.replace(/\u00a0/g, ' '); };
+  it('só ré com perda provável provisiona', () => {
+    expect(t({ polo: 'passivo', prognostico: 'provavel', valor: 12345.6 })).toBe('Perda provável | provisão de R$ 12.345,60');
+    expect(t({ polo: 'passivo', prognostico: 'possivel', valor: 100 })).toBe('Perda possível | sem provisão; divulga R$ 100,00');
+    expect(t({ polo: 'passivo', prognostico: 'remoto', valor: 100 })).toBe('Perda remota | sem provisão');
+    expect(t({ polo: 'passivo', prognostico: null })).toBe('Sem prognóstico | fora da provisão até classificar');
+  });
+  it('autora: chance de recuperação, sem provisão', () => {
+    expect(t({ polo: 'ativo', chance_recuperacao: 'perda', valor: 100 })).toBe('Perda | Vulp autora, sem provisão');
+    expect(t({ polo: 'ativo', chance_recuperacao: 'remoto', noPrincipal: true })).toBe('Recuperação remota | Vulp autora, sem provisão (no processo principal)');
+    expect(t({ polo: 'revisar' })).toBe('Polo a revisar | fora da provisão até classificar');
   });
 });

@@ -57,3 +57,33 @@ export function totalizar(ps: ProcessoContingencia[], honorariosPct: number): To
   }
   return t;
 }
+
+export interface ProcessoProvisao {
+  polo: Polo;
+  prognostico?: string | null;          // Vulp ré: chance de perder
+  chance_recuperacao?: string | null;   // Vulp autora: chance de receber
+  valor?: number | null;
+  encerrado?: boolean;
+  /** processo vinculado: os dados acima são os do principal, onde ficam o risco e a provisão */
+  noPrincipal?: boolean;
+}
+
+const reais = (v: number) => 'R$\u00a0' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Classificação e efeito na provisão, no quadro de risco por posição: só ré com perda provável provisiona. */
+export function resumoProvisao(p: ProcessoProvisao): { titulo: string; detalhe: string } {
+  const v = Number(p.valor) || 0;
+  const fim = p.noPrincipal ? ' (no processo principal)' : '';
+  if (p.encerrado) return { titulo: 'Encerrado', detalhe: 'fora da provisão' + fim };
+  if (p.polo === 'passivo') {
+    if (p.prognostico === 'provavel') return { titulo: 'Perda provável', detalhe: (v ? `provisão de ${reais(v)}` : 'provisiona, sem valor informado') + fim };
+    if (p.prognostico === 'possivel') return { titulo: 'Perda possível', detalhe: `sem provisão${v ? `; divulga ${reais(v)}` : ''}` + fim };
+    if (p.prognostico === 'remoto') return { titulo: 'Perda remota', detalhe: 'sem provisão' + fim };
+    return { titulo: 'Sem prognóstico', detalhe: 'fora da provisão até classificar' + fim };
+  }
+  if (p.polo === 'ativo') {
+    const t = ({ provavel: 'Recuperação provável', possivel: 'Recuperação possível', remoto: 'Recuperação remota', perda: 'Perda' } as Record<string, string>)[p.chance_recuperacao ?? ''];
+    return { titulo: t ?? 'Sem classificação', detalhe: 'Vulp autora, sem provisão' + fim };
+  }
+  return { titulo: 'Polo a revisar', detalhe: 'fora da provisão até classificar' + fim };
+}

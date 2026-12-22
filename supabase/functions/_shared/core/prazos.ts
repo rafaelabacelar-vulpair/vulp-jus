@@ -63,13 +63,27 @@ export function calcularVencimento(disponibilizacao: string, dias: number, conta
   return { publicacao: iso(pub), inicio: iso(inicio), vencimento: iso(d) };
 }
 
-/** Dias úteis de hoje até o vencimento (negativo se vencido). */
+/**
+ * Dias úteis de hoje até o vencimento (negativo se vencido).
+ * Data que já passou é sempre no mínimo -1: sem isso, o prazo vencido na sexta antes do recesso ficava com 0
+ * ("hoje") até 20/01, porque não há dia útil no meio.
+ */
 export function diasUteisAte(hoje: string, vencimento: string, cal: Calendario): number {
   const a = data(hoje), b = data(vencimento);
   let n = 0;
   if (b >= a) { for (let d = a; d < b; ) { d = soma(d, 1); if (diaUtil(d, cal)) n++; } return n; }
   for (let d = b; d < a; ) { d = soma(d, 1); if (diaUtil(d, cal)) n--; }
-  return n;
+  return Math.min(n, -1);
+}
+
+/** Texto do prazo: "vencido", "hoje", "amanhã" (só se for mesmo o dia seguinte) ou "N dias úteis". */
+export function quandoVence(hoje: string, vencimento: string, cal: Calendario): string {
+  if (vencimento < hoje) return 'vencido';
+  if (vencimento === hoje) return 'hoje';
+  if (vencimento === iso(soma(data(hoje), 1))) return 'amanhã';
+  const n = diasUteisAte(hoje, vencimento, cal);
+  const volta = cal.recesso !== false && emRecesso(data(hoje)) && !emRecesso(data(vencimento)) ? ' após o recesso' : '';
+  return n > 0 ? `${n} ${n === 1 ? 'dia útil' : 'dias úteis'}${volta}` : 'antes do próximo dia útil';
 }
 
 /** Feriados nacionais e forenses de abrangência nacional. Feriados locais vêm da tabela `feriados`. */

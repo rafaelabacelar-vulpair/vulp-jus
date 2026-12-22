@@ -84,6 +84,9 @@ async function gravar(lista: Comunicacao[], empresas: Empresa[], origem: string)
                where id = $1 and (coalesce(trim(parte_contraria), '') = '' or polo = 'revisar')`, [processoId, parte, polo]);
     }
 
+    // a classe vem junto com a publicação: completa quando está vazia
+    if (processoId && c.nomeClasse) await q(`update processos set classe = $2 where id = $1 and coalesce(trim(classe), '') = ''`, [processoId, c.nomeClasse]);
+
     const r = await q(
       `insert into publicacoes (fonte, id_externo, hash, processo_id, numero_cnj, tribunal_sigla, orgao, disponibilizada_em, meio, tipo_comunicacao, destinatarios, empresa_cnpj, capturada_por, link, texto)
        values ('djen',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict (hash) do nothing returning id`,

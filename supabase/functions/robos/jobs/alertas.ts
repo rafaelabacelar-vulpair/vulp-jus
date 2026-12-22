@@ -1,5 +1,5 @@
 // Alertas por e-mail: resumo diário de prazos para o jurídico e envio das demandas aos escritórios.
-import { diasUteisAte } from '../../_shared/core/index.ts';
+import { diasUteisAte, quandoVence, resumoProvisao } from '../../_shared/core/index.ts';
 import { env } from '../../_shared/env.ts';
 import { q, execucao } from '../../_shared/db.ts';
 import { calendario, hojeSP } from '../../_shared/calendario.ts';
@@ -16,18 +16,25 @@ export async function enviarResumoPrazos() {
     if (!para.length && !chatAtivo()) return { enviado: false, motivo: 'EMAIL_JURIDICO vazio' };
     const hoje = hojeSP();
     const cal = await calendario();
-    const ps = await q<any>(`select z.id, z.descricao, z.vencimento::text vencimento, p.numero_cnj, p.parte_contraria, e.nome as escritorio
-      from prazos z join processos p on p.id = z.processo_id left join escritorios e on e.id = z.escritorio_id
+    const ps = await q<any>(`select z.id, z.descricao, z.vencimento::text vencimento, p.numero_cnj, p.parte_contraria, e.nome as escritorio,
+        coalesce(nullif(trim(p.classe), ''), nullif(trim(p.acao), '')) as classe, p.encerrado,
+        (r.id <> p.id) as no_principal, r.polo::text polo, r.prognostico::text prognostico,
+        r.chance_recuperacao::text chance_recuperacao, r.valor_atualizado::float8 valor
+      from prazos z join processos p on p.id = z.processo_id
+      join processos r on r.id = coalesce(p.principal_id, p.id)   -- risco e provisão ficam no principal
+      left join escritorios e on e.id = z.escritorio_id
       where z.status = 'aberto' order by z.vencimento`);
-    const urg = ps.map(z => ({ ...z, du: diasUteisAte(hoje, z.vencimento, cal) })).filter(z => z.du <= 5);
+    const urg = ps.map(z => ({ ...z, du: diasUteisAte(hoje, z.vencimento, cal), quando: quandoVence(hoje, z.vencimento, cal) })).filter(z => z.du <= 5);
     const [{ n: revisar }] = await q<{ n: number }>("select count(*)::int n from publicacoes where status = 'revisar'");
     if (!urg.length && !revisar) return { enviado: false, motivo: 'nada a alertar' };
-    const quando = (du: number) => du < 0 ? `<b style="color:${COR.perigo}">vencido</b>` : du === 0 ? '<b>hoje</b>' : du === 1 ? 'amanhã' : `${du} dias úteis`;
+    const quando = (t: string) => t === 'vencido' ? `<b style="color:${COR.perigo}">vencido</b>` : t === 'hoje' ? '<b>hoje</b>' : t;
+    const sub = (t: string) => `<br><span style="font-size:12px;color:${COR.suave}">${esc(t)}</span>`;
+    const provisao = (z: any) => { const r = resumoProvisao({ ...z, noPrincipal: z.no_principal }); return `<b>${esc(r.titulo)}</b>${sub(r.detalhe)}`; };
     const linhas = urg.map(z => [
-      `<b>${br(z.vencimento)}</b><br><span style="font-size:12px;color:${COR.suave}">${quando(z.du)}</span>`,
-      `<span style="white-space:nowrap">${esc(z.numero_cnj)}</span><br><span style="font-size:12px;color:${COR.suave}">${esc(z.parte_contraria)}</span>`,
-      esc(z.descricao), esc(z.escritorio ?? 'Interno')]);
-    const vencidos = urg.filter(z => z.du < 0).length, hojeN = urg.filter(z => z.du === 0).length;
+      `<b>${br(z.vencimento)}</b><br><span style="font-size:12px;color:${COR.suave}">${quando(z.quando)}</span>`,
+      `<span style="white-space:nowrap">${esc(z.numero_cnj)}</span><br><span style="font-size:12px;color:${COR.suave}">${esc(z.parte_contraria)}</span>${sub('Classe: ' + (z.classe ?? 'não informada'))}`,
+      provisao(z), esc(z.descricao), esc(z.escritorio ?? 'Interno')]);
+    const vencidos = urg.filter(z => z.du < 0).length, hojeN = urg.filter(z => z.vencimento === hoje).length;
     const link = env('APP_URL');
     const chat = chatAtivo() ? await enviarChat(textoChatResumo(urg, revisar, hoje)) : null;
     if (!para.length) return { enviado: false, motivo: 'EMAIL_JURIDICO vazio', chat: chat?.ok ?? null, erroChat: chat?.erro };
@@ -39,7 +46,7 @@ export async function enviarResumoPrazos() {
         titulo: urg.length ? `${urg.length} prazo${urg.length > 1 ? 's' : ''} nos próximos 5 dias úteis` : 'Publicações a revisar',
         previa: [vencidos && `${vencidos} vencido(s)`, hojeN && `${hojeN} para hoje`, revisar && `${revisar} publicação(ões) a revisar`].filter(Boolean).join(' · '),
         corpo: (vencidos ? destaque(`<b>${vencidos} prazo${vencidos > 1 ? 's' : ''} vencido${vencidos > 1 ? 's' : ''}.</b> Confira se já foi cumprido e marque no sistema.`, 'alerta') : '')
-          + (urg.length ? tabela(['Vencimento', 'Processo', 'Providência', 'Responsável'], linhas) : '')
+          + (urg.length ? tabela(['Vencimento', 'Processo', 'Provisionamento', 'Providência', 'Responsável'], linhas) : '')
           + (revisar ? destaque(`<b>${revisar}</b> publicação(ões) aguardando revisão na caixa de publicações.`) : '')
           + paragrafo(`<span style="font-size:13px;color:${COR.suave}">Enquanto validamos a captura, confira os prazos também no Astrea e no DJEN.</span>`),
         botao: link ? { texto: 'Abrir o Vulp Jus', url: link } : undefined,
@@ -50,11 +57,10 @@ export async function enviarResumoPrazos() {
   });
 }
 
-const quandoTxt = (du: number) => du < 0 ? 'vencido' : du === 0 ? 'hoje' : du === 1 ? 'amanhã' : `${du} dias úteis`;
-const linhaChat = (z: any) => `• ${br(z.vencimento)} (${quandoTxt(z.du)}) · ${z.numero_cnj} · ${z.descricao ?? ''} · ${z.escritorio ?? 'Interno'}`;
+const linhaChat = (z: any) => `• ${br(z.vencimento)} (${z.quando}) · ${z.numero_cnj} · ${z.descricao ?? ''} · ${z.escritorio ?? 'Interno'}`;
 
 function textoChatResumo(urg: any[], revisar: number, hoje: string): string {
-  const vencidos = urg.filter(z => z.du < 0).length, hojeN = urg.filter(z => z.du === 0).length;
+  const vencidos = urg.filter(z => z.du < 0).length, hojeN = urg.filter(z => z.vencimento === hoje).length;
   const linhas = urg.slice(0, 25).map(linhaChat);
   return [
     `*Vulp Jus · prazos em ${br(hoje)}*`,
@@ -75,7 +81,7 @@ export async function lembretePrazosChat() {
     const ps = await q<any>(`select z.id, z.descricao, z.vencimento::text vencimento, p.numero_cnj, e.nome as escritorio
       from prazos z join processos p on p.id = z.processo_id left join escritorios e on e.id = z.escritorio_id
       where z.status = 'aberto' and z.vencimento <= $1::date order by z.vencimento`, [hoje]);
-    const lista = ps.map(z => ({ ...z, du: diasUteisAte(hoje, z.vencimento, cal) }));
+    const lista = ps.map(z => ({ ...z, du: diasUteisAte(hoje, z.vencimento, cal), quando: quandoVence(hoje, z.vencimento, cal) }));
     if (!lista.length) return { enviado: false, motivo: 'nenhum prazo de hoje ou vencido em aberto' };
     const hojeN = lista.filter(z => z.du >= 0).length, venc = lista.length - hojeN;
     const r = await enviarChat([
