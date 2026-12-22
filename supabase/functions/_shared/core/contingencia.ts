@@ -63,6 +63,7 @@ export interface ProcessoProvisao {
   prognostico?: string | null;          // Vulp ré: chance de perder
   chance_recuperacao?: string | null;   // Vulp autora: chance de receber
   valor?: number | null;
+  titular?: string | null;              // 'cristina' = crédito cedido, fora do balanço
   encerrado?: boolean;
   /** processo vinculado: os dados acima são os do principal, onde ficam o risco e a provisão */
   noPrincipal?: boolean;
@@ -83,7 +84,10 @@ export function resumoProvisao(p: ProcessoProvisao): { titulo: string; detalhe: 
   }
   if (p.polo === 'ativo') {
     const t = ({ provavel: 'Recuperação provável', possivel: 'Recuperação possível', remoto: 'Recuperação remota', perda: 'Perda' } as Record<string, string>)[p.chance_recuperacao ?? ''];
-    return { titulo: t ?? 'Sem classificação', detalhe: 'Vulp autora, sem provisão' + fim };
+    const det = p.titular === 'cristina' ? 'crédito cedido, fora do balanço' : ({
+      provavel: `integral; provisionamento ativo${v ? ` de ${reais(v)}` : ''}`, possivel: 'parcial', remoto: 'pequena chance', perda: 'chance nula de recuperação',
+    } as Record<string, string>)[p.chance_recuperacao ?? ''] ?? 'a classificar';
+    return { titulo: t ?? 'Sem classificação', detalhe: 'Vulp autora: ' + det + fim };
   }
   return { titulo: 'Polo a revisar', detalhe: 'fora da provisão até classificar' + fim };
 }

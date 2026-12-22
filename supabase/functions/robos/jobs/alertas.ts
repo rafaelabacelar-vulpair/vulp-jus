@@ -18,7 +18,7 @@ export async function enviarResumoPrazos() {
     const cal = await calendario();
     const ps = await q<any>(`select z.id, z.descricao, z.vencimento::text vencimento, p.numero_cnj, p.parte_contraria, e.nome as escritorio,
         coalesce(nullif(trim(p.classe), ''), nullif(trim(p.acao), '')) as classe, p.encerrado,
-        (r.id <> p.id) as no_principal, r.polo::text polo, r.prognostico::text prognostico,
+        (r.id <> p.id) as no_principal, r.polo::text polo, r.titular::text titular, r.prognostico::text prognostico,
         r.chance_recuperacao::text chance_recuperacao, r.valor_atualizado::float8 valor
       from prazos z join processos p on p.id = z.processo_id
       join processos r on r.id = coalesce(p.principal_id, p.id)   -- risco e provisão ficam no principal
