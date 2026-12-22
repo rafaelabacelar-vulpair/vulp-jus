@@ -1,6 +1,7 @@
 // Contingência (CPC 25 / IAS 37) e regra de cessão.
 
-export type Polo = 'ativo' | 'passivo' | 'revisar';
+/** interessado = terceira interessada (recuperação judicial ou falência de cliente): só acompanha, não provisiona. */
+export type Polo = 'ativo' | 'passivo' | 'interessado' | 'revisar';
 export type Prognostico = 'provavel' | 'possivel' | 'remoto';
 
 const ATIVO = new Set(['autor', 'autora', 'exequente', 'requerente', 'reclamante', 'impetrante', 'executante', 'credor', 'suscitante', 'embargado', 'embargada']);
@@ -53,7 +54,7 @@ export function totalizar(ps: ProcessoContingencia[], honorariosPct: number): To
     } else if (p.polo === 'ativo') {
       if (p.titular === 'cristina') t.aRecuperarCristina += p.valor; else t.aRecuperarVulp += p.valor;
       t.riscoSucumbencia += p.valorCausa * honorariosPct / 100;
-    } else t.qtdPoloRevisar++;
+    } else if (p.polo === 'revisar') t.qtdPoloRevisar++;
   }
   return t;
 }
@@ -89,5 +90,6 @@ export function resumoProvisao(p: ProcessoProvisao): { titulo: string; detalhe: 
     } as Record<string, string>)[p.chance_recuperacao ?? ''] ?? 'a classificar';
     return { titulo: t ?? 'Sem classificação', detalhe: 'Vulp autora: ' + det + fim };
   }
+  if (p.polo === 'interessado') return { titulo: 'Não provisiona', detalhe: 'Vulp terceira interessada: só acompanhamento' + fim };
   return { titulo: 'Polo a revisar', detalhe: 'fora da provisão até classificar' + fim };
 }

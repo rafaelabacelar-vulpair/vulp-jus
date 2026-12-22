@@ -139,6 +139,7 @@ describe('provisionamento no e-mail de prazos', () => {
     expect(t({ polo: 'ativo', chance_recuperacao: 'remoto', noPrincipal: true })).toBe('Recuperação remota | Vulp autora: pequena chance (no processo principal)');
     expect(t({ polo: 'ativo', chance_recuperacao: 'provavel', valor: 100 })).toBe('Recuperação provável | Vulp autora: integral; provisionamento ativo de R$ 100,00');
     expect(t({ polo: 'ativo', chance_recuperacao: 'provavel', valor: 100, titular: 'cristina' })).toBe('Recuperação provável | Vulp autora: crédito cedido, fora do balanço');
+    expect(t({ polo: 'interessado', prognostico: 'provavel', valor: 100 })).toBe('Não provisiona | Vulp terceira interessada: só acompanhamento');
     expect(t({ polo: 'revisar' })).toBe('Polo a revisar | fora da provisão até classificar');
   });
 });
