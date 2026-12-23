@@ -25,6 +25,7 @@
 | 16/12/2026 (reunião) | Risco lido pela posição: ré = chance de perda (provisão passiva); autora = chance de recuperação (contingência ativa) | Indicadores mostram as duas lado a lado |
 | 16/12/2026 (reunião) | Recebimentos de processos e acordos da antiga dona (Cristina) ficam fora do balanço | Marcação no acordo e no recebimento, herdada do processo |
 | 16/12/2026 (reunião) | Acordo sem processo entra e é ligado depois; execução e embargos do mesmo caso viram vinculados do processo do acordo | Linhas da planilha de acordos sem número; contar uma vez só nos indicadores |
+| 23/12/2026 | Prazo confirmado fica na Agenda; um aviso só, na véspera | Pedido da Micaelly. Sem aviso no dia nem depois de vencido: o vencido aparece em vermelho na Agenda |
 | 15/12/2026 | "Perda" como quarta opção da chance de recuperação (Vulp autora) | Pedido da Fernanda; o crédito perdido sai do total "A recuperar" do Painel |
 
 ## Em aberto (jurídico + financeiro)

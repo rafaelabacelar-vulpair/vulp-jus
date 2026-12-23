@@ -76,6 +76,27 @@ export function diasUteisAte(hoje: string, vencimento: string, cal: Calendario):
   return Math.min(n, -1);
 }
 
+/**
+ * Véspera do prazo: o último dia de semana, fora de feriado, antes do vencimento. O recesso não conta aqui
+ * (a véspera de 21/01 é 20/01, não 18/12).
+ */
+export function vesperaDoPrazo(vencimento: string, cal: Calendario): string {
+  const semRecesso: Calendario = { ...cal, recesso: false };
+  let d = soma(data(vencimento), -1);
+  while (!diaUtil(d, semRecesso)) d = soma(d, -1);
+  return iso(d);
+}
+
+/**
+ * Aviso único, na véspera (Micaelly, 23/12/2026). Se o da véspera não saiu (prazo criado depois ou envio com falha),
+ * sai na primeira rodada seguinte, até o dia do vencimento. Vencido não avisa: aparece em vermelho na Agenda.
+ * `ultimoAviso` = dia (AAAA-MM-DD) do último aviso enviado deste prazo.
+ */
+export function deveAvisar(hoje: string, vencimento: string, ultimoAviso: string | null, cal: Calendario): boolean {
+  const vespera = vesperaDoPrazo(vencimento, cal);
+  return hoje >= vespera && hoje <= vencimento && (!ultimoAviso || ultimoAviso < vespera);
+}
+
 /** Texto do prazo: "vencido", "hoje", "amanhã" (só se for mesmo o dia seguinte) ou "N dias úteis". */
 export function quandoVence(hoje: string, vencimento: string, cal: Calendario): string {
   if (vencimento < hoje) return 'vencido';

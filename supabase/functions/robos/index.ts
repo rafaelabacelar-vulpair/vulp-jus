@@ -8,7 +8,7 @@ import { lerPublicacoes } from './jobs/ler.ts';
 import { atualizarDatajud } from './jobs/datajud.ts';
 import { atualizarIndices } from './jobs/indices.ts';
 import { recalcularValores } from './jobs/valores.ts';
-import { enviarResumoPrazos, enviarDemandas, lembretePrazosChat } from './jobs/alertas.ts';
+import { enviarResumoPrazos, enviarDemandas } from './jobs/alertas.ts';
 import { enviarConvites } from './jobs/convites.ts';
 import { consultarDomicilio, testarDomicilio } from './jobs/domicilio.ts';
 
@@ -40,7 +40,6 @@ const JOBS: Record<string, () => Promise<unknown>> = {
   valores: () => recalcularValores(),
   alertas: () => enviarResumoPrazos(),
   demandas: () => enviarDemandas(),
-  chat_prazos: () => lembretePrazosChat(),
   convites: () => enviarConvites(),
   domicilio: () => consultarDomicilio(),
   djen_partes: () => completarPartes(),

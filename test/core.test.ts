@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseCnj, dvValido, extrairCnjs, siglaTribunal, aliasDatajud,
-  calcularVencimento, diasUteisAte, quandoVence, resumoProvisao, feriadosNacionais, domingoDePascoa, iso,
+  calcularVencimento, diasUteisAte, deveAvisar, vesperaDoPrazo, quandoVence, resumoProvisao, feriadosNacionais, domingoDePascoa, iso,
   mesesEntre, atualizarValor, baseDoProcesso,
   poloDoPapel, remotoPorIdade, totalizar, simularAcordo,
 } from '../supabase/functions/_shared/core/index.ts';
@@ -123,6 +123,28 @@ describe('texto do prazo no recesso (e-mail de 22/12/2026)', () => {
     expect(diasUteisAte(hoje, '2026-12-18', cal)).toBe(-1);
     expect(quandoVence(hoje, '2026-12-18', cal)).toBe('vencido');
     expect(quandoVence(hoje, hoje, cal)).toBe('hoje');
+  });
+});
+
+describe('aviso único na véspera (23/12/2026)', () => {
+  const m = (hoje: string, venc: string, ultimo: string | null = null) => deveAvisar(hoje, venc, ultimo, cal);
+  it('véspera pula fim de semana e feriado, mas não o recesso', () => {
+    expect(vesperaDoPrazo('2026-10-09', cal)).toBe('2026-10-08');
+    expect(vesperaDoPrazo('2026-10-05', cal)).toBe('2026-10-02');
+    expect(vesperaDoPrazo('2026-10-13', cal)).toBe('2026-10-09'); // 12/10 é feriado na segunda
+    expect(vesperaDoPrazo('2027-01-21', cal)).toBe('2027-01-20');
+  });
+  it('avisa uma vez só', () => {
+    expect(m('2026-10-07', '2026-10-09')).toBe(false);
+    expect(m('2026-10-08', '2026-10-09', '2026-10-05')).toBe(true);
+    expect(m('2026-10-09', '2026-10-09', '2026-10-08')).toBe(false);
+    expect(m('2026-10-05', '2026-10-05', '2026-10-02')).toBe(false);
+  });
+  it('se o da véspera não saiu, avisa no dia', () => { expect(m('2026-10-09', '2026-10-09')).toBe(true); });
+  it('vencido não avisa', () => { expect(m('2026-12-23', '2026-12-18')).toBe(false); });
+  it('no recesso, só a véspera de 21/01', () => {
+    expect(m('2026-12-23', '2027-01-21', '2026-12-22')).toBe(false);
+    expect(m('2027-01-20', '2027-01-21', '2026-12-22')).toBe(true);
   });
 });
 

@@ -265,12 +265,11 @@ Quando o sistema virar o oficial, vale pedir o plano Pro (US$ 25/mês) pelos bac
 3. Supabase > Edge Functions > Secrets > Add new secret: nome `GCHAT_WEBHOOK_URL`, valor = o link copiado.
 
 O que vai para o espaço:
-- 07h37, dias úteis: resumo dos prazos dos próximos 5 dias úteis e publicações a revisar (mesmo conteúdo do e-mail).
+- 07h37, dias úteis: prazos na véspera do vencimento (um aviso por prazo) e publicações a revisar (mesmo conteúdo do e-mail).
 - Na leitura das publicações (a cada 20 min): publicações marcadas como urgentes (citação, liminar, penhora, audiência).
-- 14h37, dias úteis: lembrete dos prazos que vencem hoje ou já venceram e seguem abertos (robô `chat_prazos`).
 
 Sem o segredo, nada é enviado ao Chat. Se a opção "Adicionar webhooks" não aparecer, o administrador do Google Workspace precisa liberar webhooks de entrada.
-Teste manual: `select chamar_robos(array['chat_prazos']);`
+Teste manual: `select chamar_robos(array['alertas']);`
 
 ## Domicílio Judicial Eletrônico
 
